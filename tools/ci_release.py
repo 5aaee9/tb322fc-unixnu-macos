@@ -29,7 +29,6 @@ import tempfile
 import uuid
 import zlib
 from pathlib import Path
-from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = json.loads((ROOT / "upstream.lock.json").read_text())
@@ -298,23 +297,19 @@ def main() -> None:
 
     sys.path.insert(0, str(WORK_UX / "scripts"))
     from unixnu import devicetree as ux_dt  # type: ignore
+    from unixnu.cli import parser as ux_parser  # type: ignore
     from unixnu.config import Context  # type: ignore
     from unixnu.ipsw import Ipsw, im4p_payload  # type: ignore
     from unixnu.userdata import disk_blocks, image_size  # type: ignore
 
-    ctx_args = SimpleNamespace(
-        command="build",
-        out=None,
-        device=str(ROOT),
-        os=os_profile,
-        name="tb322fc_macos_defconfig",
-        jobs=args.jobs,
-        ipsw=None,
-        local_module=[],
-        target="RELEASE",
-        build_config=None,
-    )
+    ctx_args = ux_parser().parse_args([
+        "build", "userdata",
+        "-D", str(ROOT),
+        "--os", os_profile,
+        "-j", str(args.jobs),
+    ])
     ctx = Context(ctx_args)
+    ctx.tree.mkdir(parents=True, exist_ok=True)
     source = Ipsw(ctx)
     root_meta = ctx.board["root"]
     windows = ctx.board["userdata"]["windows"]
