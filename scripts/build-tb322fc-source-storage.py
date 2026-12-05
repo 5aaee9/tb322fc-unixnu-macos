@@ -139,6 +139,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
         "-DNATIVE_UFS_SM8750=1",
         "-DELDEN_INHERITED_UFS_DMA=1",
         f'-DTB322FC_ROOT_PARTITION="{root_part}"',
+        f'-DUFS_ROOT_PARTITION="{root_part}"',
         "-DNATIVE_UFS_SOURCE_API=1",
         "-DNATIVE_VERIFIED_BLOCK=1",
         "-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1",

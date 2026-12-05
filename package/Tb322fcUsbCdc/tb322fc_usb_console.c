@@ -554,8 +554,9 @@ tb322fc_usb_early_init(void)
 	}
 	panic_armed = PE_parse_boot_argn("tb322fc-panic-fastboot", &v, sizeof(v)) && v == 1;
 	v = 0;
-	/* Keepalive only bounded by a deadline: a hung kernel must still end the run. */
-	keepalive = deadline && PE_parse_boot_argn("tb322fc-wdog-keepalive", &v, sizeof(v)) && v == 1 &&
+	/* Keepalive pets the firmware handoff watchdog when tb322fc-wdog-keepalive=1 is set;
+	 * when autoreset=<s> is also present, deadline still bounds the run. */
+	keepalive = PE_parse_boot_argn("tb322fc-wdog-keepalive", &v, sizeof(v)) && v == 1 &&
 	    smc4(ELDEN_VDOG_STATUS, 0, 0, &ctl) == 0 && (ctl & 1);
 	(void)PE_parse_boot_argn("tb322fc-usb-panic-wait", &panic_wait, sizeof(panic_wait));
 	if (panic_wait > 120) {

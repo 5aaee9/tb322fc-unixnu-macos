@@ -18,6 +18,10 @@
 #define ELDEN_INHERITED_UFS_DMA 1    // keep firmware's SID 0x60 identity route; no SMMU writes
 #endif
 #ifndef UFS_ROOT_PARTITION
-#define UFS_ROOT_PARTITION "userdata" // stock LUN 0 GPT entry 16 (sda16); image at its first block
+#ifdef TB322FC_ROOT_PARTITION
+#define UFS_ROOT_PARTITION TB322FC_ROOT_PARTITION
+#else
+#define UFS_ROOT_PARTITION "unixnu"
+#endif
 #endif
 #endif
