@@ -62,6 +62,9 @@ void tb322fc_usb_putc(char c);
 void tb322fc_usb_early_init(void);
 void tb322fc_usb_thread_start(void);
 void tb322fc_usb_panic(void);
+void tb322fc_early_fb_release(void);
+
+extern unsigned char iso_font[];
 
 static uint8_t ring[ELDEN_RING_BYTES];
 static uint64_t ring_end, tx_cursor, ring_lost;
@@ -78,6 +81,12 @@ static unsigned cmd_len;
 static uint32_t trace_ev, trace_a, trace_b;
 static const char *hw_err;
 
+/* Zero-allocation early GOP framebuffer console (works even before vm_initialized). */
+static uintptr_t fb_base;
+static uint32_t fb_w, fb_h, fb_stride, fb_cols, fb_rows, fb_col, fb_row;
+static uint32_t fb_fg = 0x00F0F4F8U, fb_bg = 0x00101418U;
+static volatile uint32_t fb_lock, fb_active;
+
 static void pet_due(void);
 static struct dwc3 *dev(void) { return (struct dwc3 *)(void *)ctx; }
 static uint64_t ticks(void) { uint64_t v; __asm__ volatile ("isb\n\tmrs %0, cntvct_el0" : "=r"(v)); return v; }
@@ -85,6 +94,146 @@ static uint32_t rd(uintptr_t b, uint32_t o) { uint32_t v = *(volatile uint32_t *
 static void wr(uintptr_t b, uint32_t o, uint32_t v) { __asm__ volatile ("str %w0, [%1]\n\tdsb sy" :: "r"(v), "r"(b + o) : "memory"); }
 static int trylock(volatile uint32_t *l) { uint32_t z = 0; return __atomic_compare_exchange_n(l, &z, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED); }
 static void unlock(volatile uint32_t *l) { __atomic_store_n(l, 0, __ATOMIC_RELEASE); }
+
+static void
+fb_fill_rows(uint32_t y0, uint32_t y1, uint32_t color)
+{
+	if (!fb_base || y0 >= fb_h) {
+		return;
+	}
+	if (y1 > fb_h) {
+		y1 = fb_h;
+	}
+	for (uint32_t y = y0; y < y1; y++) {
+		volatile uint32_t *row = (volatile uint32_t *)(fb_base + (uintptr_t)y * fb_stride);
+		for (uint32_t x = 0; x < fb_w; x++) {
+			row[x] = color;
+		}
+	}
+	__asm__ volatile ("dsb sy" ::: "memory");
+}
+
+static void
+fb_init(void)
+{
+	uint32_t on_gop = 0, on_vc = 0;
+	(void)PE_parse_boot_argn("tb322fc-gop-console", &on_gop, sizeof(on_gop));
+	(void)PE_parse_boot_argn("vc-text", &on_vc, sizeof(on_vc));
+	if (!on_gop && !on_vc) {
+		return;
+	}
+	uint64_t phys = ((uint64_t)PE_state.video.v_baseAddr) & ~3ULL;
+	uint32_t w = (uint32_t)PE_state.video.v_width;
+	uint32_t h = (uint32_t)PE_state.video.v_height;
+	uint32_t stride = (uint32_t)PE_state.video.v_rowBytes;
+	if (!phys || w < 320 || h < 200 || stride < w * 4u) {
+		return;
+	}
+	if (h > 1536u) {
+		h = 1536u;
+	}
+	uintptr_t mapped = ml_io_map(phys, (vm_size_t)h * (vm_size_t)stride);
+	if (!mapped) {
+		return;
+	}
+	fb_base = mapped;
+	fb_w = w;
+	fb_h = h;
+	fb_stride = stride;
+	fb_cols = (w - 32u) / 16u;
+	fb_rows = (h - 32u) / 32u;
+	fb_col = 0;
+	fb_row = 0;
+	fb_fill_rows(0, fb_h, fb_bg);
+	fb_active = 1;
+}
+
+static void
+fb_draw_glyph(uint32_t col, uint32_t row, uint8_t ch)
+{
+	uint32_t x0 = 16u + col * 16u;
+	uint32_t y0 = 16u + row * 32u;
+	const uint8_t *glyph = &iso_font[(uint32_t)ch * 16u];
+	for (uint32_t gy = 0; gy < 16u; gy++) {
+		uint8_t bits = glyph[gy];
+		volatile uint32_t *r0 = (volatile uint32_t *)(fb_base + (uintptr_t)(y0 + gy * 2u) * fb_stride);
+		volatile uint32_t *r1 = (volatile uint32_t *)(fb_base + (uintptr_t)(y0 + gy * 2u + 1u) * fb_stride);
+		for (uint32_t gx = 0; gx < 8u; gx++) {
+			uint32_t px = (bits & (1u << gx)) ? fb_fg : fb_bg;
+			uint32_t xx = x0 + gx * 2u;
+			r0[xx] = px;
+			r0[xx + 1u] = px;
+			r1[xx] = px;
+			r1[xx + 1u] = px;
+		}
+	}
+}
+
+static void
+fb_putc_locked(char c)
+{
+	if (!fb_active || !fb_base) {
+		return;
+	}
+	if (c == '\r') {
+		fb_col = 0;
+		return;
+	}
+	if (c == '\n') {
+		fb_col = 0;
+		fb_row++;
+		if (fb_row >= fb_rows) {
+			fb_row = 0;
+		}
+		fb_fill_rows(16u + fb_row * 32u, 16u + (fb_row + 1u) * 32u, fb_bg);
+		return;
+	}
+	if (c == '\t') {
+		fb_col = (fb_col + 4u) & ~3u;
+		if (fb_col >= fb_cols) {
+			fb_putc_locked('\n');
+		}
+		return;
+	}
+	uint8_t u = (uint8_t)c;
+	if (u < 32u || u > 126u) {
+		u = (uint8_t)'.';
+	}
+	fb_draw_glyph(fb_col, fb_row, u);
+	fb_col++;
+	if (fb_col >= fb_cols) {
+		fb_putc_locked('\n');
+	}
+}
+
+static void
+fb_putc(char c)
+{
+	if (!fb_active || !fb_base || !trylock(&fb_lock)) {
+		return;
+	}
+	fb_putc_locked(c);
+	unlock(&fb_lock);
+}
+
+static void
+fb_puts_panic(const char *s)
+{
+	if (!fb_base || !s) {
+		return;
+	}
+	fb_active = 1;
+	while (*s) {
+		fb_putc_locked(*s++);
+	}
+	__asm__ volatile ("dsb sy" ::: "memory");
+}
+
+void
+tb322fc_early_fb_release(void)
+{
+	__atomic_store_n(&fb_active, 0, __ATOMIC_RELEASE);
+}
 
 static void
 spin_us(uint64_t us)
@@ -373,6 +522,7 @@ tick(void)
 void
 tb322fc_usb_putc(char c)
 {
+	fb_putc(c);
 	if (!capture) {
 		return;
 	}
@@ -393,6 +543,8 @@ tb322fc_usb_early_init(void)
 	uint32_t on = 0, seconds = 0, v = 0;
 	uint64_t ctl = 0;
 	const char *err;
+	char msg[192];
+	fb_init();
 	__asm__ volatile ("mrs %0, cntfrq_el0" : "=r"(freq));
 	if (!PE_parse_boot_argn("tb322fc-usb-early", &on, sizeof(on)) || on != 1 || !freq) {
 		return;
@@ -411,15 +563,21 @@ tb322fc_usb_early_init(void)
 	}
 	capture = 1;
 	ring_puts("ELDEN_USB: early console from arm_init\r\n");
+	fb_puts_panic("TB322FC XNU 12377.121.6 EARLY CONSOLE (arm_init)\n");
 	err = hw_init();
 	hw_err = err;
 	if (err) {
 		ring_puts("ELDEN_USB: unavailable: ");
 		ring_puts(err);
 		ring_puts("\r\n");
+		snprintf(msg, sizeof(msg), "USB hw_init FAILED: %s (dma_phys=0x%llx)\n", err, (unsigned long long)dma_phys);
+		fb_puts_panic(msg);
 	} else {
 		active = 1;
 		ring_puts("ELDEN_USB: CDC 1209:7004 TB322FC-MACOS started (polled)\r\n");
+		snprintf(msg, sizeof(msg), "USB CDC 1209:7004 started (dma_phys=0x%llx, panic_fb=%u, wait=%us)\n",
+		    (unsigned long long)dma_phys, panic_armed, panic_wait);
+		fb_puts_panic(msg);
 	}
 	ring_puts(deadline ? "ELDEN_USB: autoreset armed\r\n" : "ELDEN_USB: no autoreset\r\n");
 	ring_puts(keepalive ? "ELDEN_USB: Gunyah watchdog keepalive on\r\n" : "ELDEN_USB: watchdog keepalive off\r\n");
@@ -527,17 +685,57 @@ void
 tb322fc_usb_panic(void)
 {
 	static const char begin[] = "\r\nELDEN PANIC BEGIN\r\n", end[] = "\r\nELDEN PANIC END\r\n";
-	if (!capture || !(panic_armed || deadline) || __atomic_exchange_n(&panic_once, 1, __ATOMIC_ACQ_REL)) {
+	if (__atomic_exchange_n(&panic_once, 1, __ATOMIC_ACQ_REL)) {
 		return;
 	}
 	(void)ml_set_interrupts_enabled(FALSE);
+	if (fb_base) {
+		char hdr[256];
+		struct dwc3_snapshot s;
+		memset(&s, 0, sizeof(s));
+		if (active) {
+			dwc3_snapshot(dev(), &s);
+		}
+		fb_fg = 0x00FF5555U;
+		fb_puts_panic("\n================ TB322FC KERNEL PANIC ================\n");
+		fb_fg = 0x00FFE066U;
+		snprintf(hdr, sizeof(hdr),
+		    "usb: active=%u err=%s failed=%d ev=%u last=0x%x dcfg=0x%x dctl=0x%x dsts=0x%x tr=(%u,0x%x,0x%x)\n",
+		    (unsigned)active, hw_err ? hw_err : "none", (int)s.failed, (unsigned)s.events, (unsigned)s.last_event,
+		    (unsigned)s.dcfg, (unsigned)s.dctl, (unsigned)s.dsts, (unsigned)trace_ev, (unsigned)trace_a, (unsigned)trace_b);
+		fb_puts_panic(hdr);
+		fb_fg = 0x00FFFFFFU;
+		if (debug_buf_base && debug_buf_ptr > debug_buf_base) {
+			const char *p = debug_buf_base, *e = debug_buf_ptr;
+			if (e - p > 4096) {
+				p = e - 4096;
+			}
+			while (p < e) {
+				fb_putc_locked(*p++);
+			}
+			fb_puts_panic("\n");
+		} else {
+			fb_puts_panic("(debug_buf empty)\n");
+		}
+	}
+	if (!capture || !(panic_armed || deadline)) {
+		return;
+	}
 	in_reset = 1;
 	for (unsigned i = 0; i < 1000 && !trylock(&dev_lock); i++) {
 		spin_us(100);    /* a halted CPU may hold it; take over after 100 ms */
 	}
 	uint64_t until = ticks() + (uint64_t)panic_wait * freq;
+	int recovered = 0;
 	while (active && !dwc3_ready(dev()) && ticks() < until) {
-		if (dwc3_poll(dev(), 16) < 0) {
+		int pr = dwc3_poll(dev(), 16);
+		if (pr < 0) {
+			if (!recovered) {
+				recovered = 1;
+				if (dwc3_recover(dev()) == 0) {
+					continue;
+				}
+			}
 			break;
 		}
 		pet_due();
@@ -564,7 +762,8 @@ tb322fc_usb_panic(void)
 		(void)dwc3_queue(dev(), end, sizeof(end) - 1);
 		drain(3000000);
 	} else {
-		for (unsigned i = 0; i < 8; i++) {
+		uint32_t hold = panic_wait > 8 ? panic_wait : 8;
+		for (unsigned i = 0; i < hold; i++) {
 			pet_due();
 			spin_us(1000000);    /* keep the panic on the GOP console */
 		}
