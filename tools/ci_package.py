@@ -55,6 +55,38 @@ def ensure_edk2_lzma_header(kernel_path: Path, out_dir: Path) -> Path:
     return kernel_path
 
 
+def ensure_adt_aapl_phandle(adt_path: Path, out_dir: Path) -> Path:
+    """Ensure interrupt-controller phandle properties use Apple ADT's 'AAPL,phandle' key."""
+    data = bytearray(adt_path.read_bytes())
+    changed = 0
+
+    def walk(off: int) -> int:
+        nonlocal changed
+        n_props, n_children = struct.unpack_from("<II", data, off)
+        off += 8
+        for _ in range(n_props):
+            raw_name = bytes(data[off : off + 32])
+            name = raw_name.split(b"\x00", 1)[0]
+            plen = struct.unpack_from("<I", data, off + 32)[0]
+            if name == b"phandle":
+                data[off : off + 32] = b"AAPL,phandle".ljust(32, b"\x00")
+                changed += 1
+            off += 36 + ((plen + 3) & ~3)
+        for _ in range(n_children):
+            off = walk(off)
+        return off
+
+    end = walk(0)
+    if end != len(data):
+        raise SystemExit(f"Malformed ADT {adt_path}: walked {end} != {len(data)}")
+    if changed:
+        fixed = out_dir / "kernel.macho.aapl.adt"
+        fixed.write_bytes(bytes(data))
+        print(f"Patched ADT phandle -> AAPL,phandle ({changed} node(s))")
+        return fixed
+    return adt_path
+
+
 def build_fat_payload(
     out_fat: Path,
     size_mib: int,
@@ -187,12 +219,13 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="tb322fc-pack-") as tmp_s:
         tmp = Path(tmp_s)
         kernel_in = ensure_edk2_lzma_header(args.kernel.resolve(), tmp)
+        adt_in = ensure_adt_aapl_phandle(args.adt.resolve(), tmp)
         fat = tmp / "payload.img"
         build_fat_payload(
             fat,
             args.payload_mib,
             kernel_in,
-            args.adt.resolve(),
+            adt_in,
             args.trustcache.resolve() if args.trustcache else None,
             args.data_dbr.resolve() if args.data_dbr else None,
             args.addon.resolve() if args.addon else None,
