@@ -239,6 +239,20 @@ uint32_t measuredSocId(uint32_t *found)
     return TB322FC_GPU_SOC_ID;
 }
 
+bool containsTag(const char *haystack, const char *needle)
+{
+    if (!haystack || !needle || !needle[0]) {
+        return false;
+    }
+    const size_t nlen = strlen(needle);
+    for (const char *p = haystack; *p; ++p) {
+        if (strncmp(p, needle, nlen) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 extern "C" void boot_progress_gpu_rows(const char (*rows)[Adreno830StatusRowBytes], unsigned count)
@@ -251,7 +265,7 @@ extern "C" void boot_progress_gpu_rows(const char (*rows)[Adreno830StatusRowByte
     }
     strlcpy(gLastRow0, rows[0], sizeof(gLastRow0));
     printf("TB322FC A830: %s\n", rows[0]);
-    if (count > 1 && (strstr(rows[0], "FAIL") != nullptr || strstr(rows[0], "RUN") != nullptr)) {
+    if (count > 1 && (containsTag(rows[0], "FAIL") || containsTag(rows[0], "RUN"))) {
         for (unsigned i = 1; i < count && i < 4; ++i) {
             if (rows[i][0]) {
                 printf("TB322FC A830:   %s\n", rows[i]);

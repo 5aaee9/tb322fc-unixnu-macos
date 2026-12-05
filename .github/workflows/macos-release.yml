@@ -191,11 +191,16 @@ jobs:
             .work/UniXNU/build/adreno-metal-bridge/macos27
             ~/.cargo/registry
           key: tb322fc-gpu-userspace-v1-${{ hashFiles('upstream.lock.json', 'scripts/build-tb322fc-adreno-metal.py') }}
-      - name: Record and save XNU object cache
-        if: success() && steps.restore-xnu.outputs.cache-hit != 'true'
-        run: python3 tools/ci_cache.py record --key "${{ steps.cache-key.outputs.xnu-key }}"
+      - name: Record XNU object cache when bootstrap objects exist
+        id: record-xnu
+        if: always() && !cancelled() && steps.restore-xnu.outputs.cache-hit != 'true'
+        run: |
+          if compgen -G ".work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json" >/dev/null; then
+            python3 tools/ci_cache.py record --key "${{ steps.cache-key.outputs.xnu-key }}"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Save XNU object cache
-        if: success() && steps.restore-xnu.outputs.cache-hit != 'true'
+        if: always() && !cancelled() && steps.record-xnu.outputs.ready == 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -206,7 +211,7 @@ jobs:
             .work/UniXNU/out/tb322fc/*/tb322fc_macos/.ci-cache
           key: ${{ steps.cache-key.outputs.xnu-key }}
       - name: Save feeds cache
-        if: success() && steps.restore-feeds.outputs.cache-hit != 'true'
+        if: always() && !cancelled() && steps.restore-feeds.outputs.cache-hit != 'true' && hashFiles('.work/UniXNU/out/feeds/**') != ''
         uses: actions/cache/save@v4
         with:
           path: .work/UniXNU/out/feeds
