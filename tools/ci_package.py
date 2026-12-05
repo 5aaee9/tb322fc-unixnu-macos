@@ -12,7 +12,9 @@ import argparse
 import gzip
 import hashlib
 import json
+import lzma
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -37,6 +39,20 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def ensure_edk2_lzma_header(kernel_path: Path, out_dir: Path) -> Path:
+    """Ensure LZMA-alone kernel carries exact 8-byte uncompressed size for EDK2 LzmaUefiDecompress."""
+    data = kernel_path.read_bytes()
+    if len(data) >= 13 and data[0] == 0x5D and data[5:13] == b"\xff" * 8:
+        raw_len = len(lzma.decompress(data, format=lzma.FORMAT_ALONE))
+        patched = bytearray(data)
+        patched[5:13] = struct.pack("<Q", raw_len)
+        fixed = out_dir / "kernel.macho.edk2.lzma"
+        fixed.write_bytes(bytes(patched))
+        print(f"Patched LZMA-alone uncompressed size header: {raw_len} bytes ({raw_len:#x})")
+        return fixed
+    return kernel_path
 
 
 def build_fat_payload(
@@ -161,11 +177,12 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="tb322fc-pack-") as tmp_s:
         tmp = Path(tmp_s)
+        kernel_in = ensure_edk2_lzma_header(args.kernel.resolve(), tmp)
         fat = tmp / "payload.img"
         build_fat_payload(
             fat,
             args.payload_mib,
-            args.kernel.resolve(),
+            kernel_in,
             args.adt.resolve(),
             args.trustcache.resolve() if args.trustcache else None,
             args.data_dbr.resolve() if args.data_dbr else None,

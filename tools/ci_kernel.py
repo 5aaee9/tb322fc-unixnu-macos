@@ -91,8 +91,11 @@ def build_prelink() -> tuple[Path, Path]:
     kernel_macho = matches[0]
     lzma_path = kernel_macho.with_suffix(".macho.lzma")
     raw = kernel_macho.read_bytes()
-    compressed = lzma.compress(raw, format=lzma.FORMAT_ALONE, preset=6)
-    lzma_path.write_bytes(compressed)
+    compressed = bytearray(lzma.compress(raw, format=lzma.FORMAT_ALONE, preset=6))
+    # EDK2 LzmaUefiDecompressGetInfo rejects unknown size (0xFFFFFFFFFFFFFFFF);
+    # write the exact 8-byte little-endian uncompressed size into LZMA header [5:13].
+    compressed[5:13] = len(raw).to_bytes(8, "little")
+    lzma_path.write_bytes(bytes(compressed))
     print(
         f"Prelinked kernel: {kernel_macho} ({len(raw)} B) -> LZMA ({len(compressed)} B, "
         f"sha256={sha256_file(lzma_path)[:16]}...)"
