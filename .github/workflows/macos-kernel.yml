@@ -50,14 +50,18 @@ jobs:
             echo "CI_IPHONEOS_SDK=$(xcrun --sdk iphoneos --show-sdk-version)"
             echo "CI_HOST=$(sw_vers -productVersion)-$(uname -m)"
           } >> "$GITHUB_ENV"
-      - name: Initialize required UniXNU submodules
+      - name: Initialize required UniXNU submodules and PianoA830 core
         run: |
           git -C .work/UniXNU submodule update --init --depth 1 -- \
-            kits/VerifiedRoot kits/XnuPrelink \
+            kits/VerifiedRoot kits/XnuPrelink kits/AdrenoPM4 \
             drivers/ArmDTPlatform drivers/ArmCpu drivers/DarwinBoot \
             drivers/VirtioMmioBlock drivers/RamBlock \
             drivers/AppleKeyStoreState drivers/SoftwareAES \
-            drivers/GopFramebuffer
+            drivers/GopFramebuffer drivers/Adreno740 drivers/AdrenoMetal
+          git clone --filter=blob:none --no-checkout https://github.com/lenzhang/UniXNU-xiaomipad8pro.git .work/UniXNU-xiaomipad8pro
+          git -C .work/UniXNU-xiaomipad8pro fetch --depth 1 origin 5ba8df86d8957842d5f6e7a26b22b492b1e2746e
+          git -C .work/UniXNU-xiaomipad8pro sparse-checkout set --cone package/PianoA830 package/include
+          git -C .work/UniXNU-xiaomipad8pro checkout --detach FETCH_HEAD
       - name: Compute content-addressed XNU cache keys
         id: cache-key
         run: python3 tools/ci_cache.py key --github-output "$GITHUB_OUTPUT"

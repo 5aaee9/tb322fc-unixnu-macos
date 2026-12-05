@@ -129,16 +129,18 @@ def pad8(data: bytes) -> bytes:
     return data + bytes(-len(data) % 8)
 
 
-def build_gpu_addon(soft_metal_bundle: Path, apfs_shim: Path, out_path: Path) -> None:
-    """Pack bootshim/apfs_boot_util + GPUBundles/NativeSoftMetal.bundle into NGPUADD2."""
+def build_gpu_addon(metal_bundle: Path, apfs_shim: Path, out_path: Path) -> None:
+    """Pack bootshim/apfs_boot_util + GPUBundles/NativeAdrenoMetal.bundle + .publish into NGPUADD2."""
     entries: list[tuple[str, int, bytes]] = [
         ("bootshim/apfs_boot_util", 0o755, apfs_shim.read_bytes()),
     ]
-    for path in sorted(p for p in soft_metal_bundle.rglob("*") if p.is_file()):
-        rel = path.relative_to(soft_metal_bundle).as_posix()
+    bundle_name = metal_bundle.name
+    for path in sorted(p for p in metal_bundle.rglob("*") if p.is_file()):
+        rel = path.relative_to(metal_bundle).as_posix()
         is_exec = path.parent.name == "MacOS" or path.suffix == ".dylib"
         mode = 0o755 if is_exec else 0o644
-        entries.append((f"GPUBundles/NativeSoftMetal.bundle/{rel}", mode, path.read_bytes()))
+        entries.append((f"GPUBundles/{bundle_name}/{rel}", mode, path.read_bytes()))
+    entries.append(("GPUBundles/NativeAdrenoMetal.publish", 0o644, b"1\n"))
 
     body = bytearray()
     for name, mode, data in entries:
@@ -276,7 +278,7 @@ def main() -> None:
     out_dir = args.out.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     uefi_dir = ROOT / "out/uefi"
-    softmetal_dir = ROOT / "out/softmetal"
+    adreno_metal_dir = ROOT / "out/adreno-metal"
 
     # 1. Build Phase 2 RELEASE UEFI
     run([
@@ -377,12 +379,12 @@ def main() -> None:
     if not vroot_bundle.is_file():
         raise SystemExit(f"VROOTB01 root-policies.bin missing at {vroot_bundle}")
 
-    # 5. Build NativeSoftMetal.bundle + apfs_boot_util -> NGPUADD2 gpuaddon
-    run([sys.executable, str(ROOT / "scripts/build-tb322fc-soft-metal.py"), "--out", str(softmetal_dir)], cwd=ROOT)
-    soft_metal_bundle = softmetal_dir / "NativeSoftMetal.bundle"
+    # 5. Build real NativeAdrenoMetal.bundle (Metal -> metal2vulkan -> Mesa Turnip A830) + apfs_boot_util -> NGPUADD2
+    run([sys.executable, str(ROOT / "scripts/build-tb322fc-adreno-metal.py"), "--out", str(adreno_metal_dir)], cwd=ROOT)
+    metal_bundle = adreno_metal_dir / "NativeAdrenoMetal.bundle"
     apfs_shim = build_apfs_boot_shim(out_dir / "work")
     gpu_addon = out_dir / "kernel.macho.gpuaddon"
-    build_gpu_addon(soft_metal_bundle, apfs_shim, gpu_addon)
+    build_gpu_addon(metal_bundle, apfs_shim, gpu_addon)
 
     # 6. Build DarwinBoot-validated TrustCache bundle (owner CDHashes + Apple Static/System/App)
     apple_tc_modules: list[bytes] = []
@@ -391,7 +393,11 @@ def main() -> None:
         mod = im4p_payload(raw_tc) if raw_tc[:1] == b"\x30" else raw_tc
         apple_tc_modules.append(mod)
     owner_hashes: list[bytes] = []
-    for exe in (soft_metal_bundle / "Contents/MacOS/NativeSoftMetal", apfs_shim):
+    for exe in (
+        metal_bundle / "Contents/MacOS/NativeAdrenoMetal",
+        metal_bundle / "Contents/MacOS/libvulkan_freedreno.dylib",
+        apfs_shim,
+    ):
         h = macho_cdhash(exe)
         if h is None:
             raise SystemExit(f"Expected Mach-O at {exe}")
@@ -399,23 +405,20 @@ def main() -> None:
     trustcache_path = out_dir / "kernel.macho.trustcache"
     build_trustcache_bundle(owner_hashes, apple_tc_modules, trustcache_path)
 
-    # 7. Build writable APFS data.dbr seed (admin auto-login + skip-setup + SoftMetal + reduceTransparency)
-    raw_seed = out_dir / "data.base.dbr"
-    if raw_seed.exists():
-        raw_seed.unlink()
+    # 7. Build clean writable APFS data.dbr seed (admin auto-login + skip-setup; GPU bundle installed at boot via NGPUADD2)
+    data_dbr = out_dir / "data.dbr"
+    if data_dbr.exists():
+        data_dbr.unlink()
     account_json = json.dumps({"name": "admin", "real_name": "Admin", "password": lab_pw}).encode("utf-8")
     run([
         "sudo", "-n", sys.executable, str(WORK_UX / "scripts/make-macos-data-seed.py"),
-        str(raw_images["OS"]), str(raw_seed),
+        str(raw_images["OS"]), str(data_dbr),
         "--gib", str(args.data_gib),
         "--skip-setup",
         "--user-stdin",
         "--auto-login",
         "--volume-uuid", DATA_VOLUME_UUID,
     ], cwd=WORK_UX, input_bytes=account_json)
-    data_dbr = out_dir / "data.dbr"
-    stage_softmetal_into_seed(raw_seed, data_dbr, soft_metal_bundle)
-    raw_seed.unlink(missing_ok=True)
 
     # 8. Build Mac17,11 Stage 2 ADT (PackedRAMDisk + TrustCache + GpuAddon + RootPolicies)
     dtb_path = out_dir / "tb322fc.dtb"
@@ -442,7 +445,7 @@ def main() -> None:
     payload_bytes = sum(
         p.stat().st_size for p in (kernel_lzma, adt_path, trustcache_path, data_dbr, gpu_addon, vroot_bundle)
     )
-    payload_mib = max(64, int(math.ceil(payload_bytes / (1024 * 1024))) + 12)
+    payload_mib = max(64, int(math.ceil(payload_bytes / (1024 * 1024))) + 8)
     print(f"Total payload inputs: {payload_bytes / (1024 * 1024):.1f} MiB -> FAT32 volume {payload_mib} MiB")
     boot_img = out_dir / "boot.img"
     run([

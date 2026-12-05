@@ -41,6 +41,7 @@ archives = [
   "build-tb322fc-source-storage.py",
   "build-tb322fc-macos27-services.py",
   "build-tb322fc-gop-display.py",
+  "build-tb322fc-a830.py",
 ]
 
 [package.defconfig]
@@ -99,14 +100,13 @@ kernel_args = [
   "kt_fixed_zones=120",
   "-no_slto_panic",
   "use_contiguous_hint=0",
-  "maxmem=8192",
   "smp=1",
   "armcpu-spi-ipi=1",
   "armcpu-self-ipi=1",
   "timebase-hz=24000000",
   "kern.maxvnodes=65536",
   "window-auto=0",
-  "tb322fc-gop-console=1",
+  "tb322fc-gop-console=0",
   "tb322fc-usb-early=1",
   "tb322fc-wdog-keepalive=1",
   "tb322fc-panic-fastboot=1",
@@ -131,8 +131,10 @@ kernel_args = [
   "offline-legacy-cpu-present=1",
   "fb-half=2",
   "fb-bgra=1",
-  "tb322fc-soft-gpu=1",
+  "tb322fc-a830=2",
+  "tb322fc-soft-gpu=0",
   "gpu-addon=1",
+  "gpu-bundle-system=1",
   "text-fixup0=dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5",
   "vsync=60",
   "vsync-fixed=1",
@@ -161,8 +163,9 @@ oled-display = 0
 [payload.adt]
 # Mac17,11 / T6050 identity for macos-27.3-26C5035r.
 chip_id = "0x6050"
-# 13 GiB - 2 MiB contiguous high RAM window (0x8c0000000..0xc00000000 on 16 GB TB322FC).
-owned_memory_size = "0x33fe00000"
+# 8.00 GiB contiguous high RAM window: matches XNU kmem_data_shared_range budget on 4 KiB
+# arm64e (prevents decmpfs ubc_upl_map kr=0x3 AND avoids ASP aperture mismatch from maxmem=).
+owned_memory_size = "0x200000000"
 owned_memory_excluded_ranges = 64
 owned_memory_outside_ranges = 64
 loader_inputs = true

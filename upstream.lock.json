@@ -37,6 +37,23 @@
     "repository": "https://github.com/UniXNU/ShengUfs.git",
     "commit": "9d527ae15b48c75fb3e483dc93d3bc4a558e69a5"
   },
+  "piano_a830": {
+    "repository": "https://github.com/lenzhang/UniXNU-xiaomipad8pro.git",
+    "commit": "5ba8df86d8957842d5f6e7a26b22b492b1e2746e",
+    "sparse_paths": [
+      "package/PianoA830",
+      "package/include"
+    ]
+  },
+  "mesa": {
+    "repository": "https://gitlab.freedesktop.org/mesa/mesa",
+    "mirror": "https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa",
+    "commit": "85fda3b36405bcaea8bffc64aa4f2651dc90770d"
+  },
+  "metal2vulkan": {
+    "repository": "https://github.com/UniXNU/metal2vulkan.git",
+    "commit": "87a869f7fc4b73265d4812c40d8cccb6a83c7b17"
+  },
   "hardware_references": [
     "nixos-tb322fc-linux (GEEKiDoS/linux@b0c05eb7, h0cheung/tb322fc-linux-kernel@6f97250e)",
     "limingerf/UniXNU-tb710fu",
