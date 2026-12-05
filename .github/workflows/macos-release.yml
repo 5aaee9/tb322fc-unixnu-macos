@@ -121,7 +121,7 @@ jobs:
             --toolchain .cache/edk2-llvm22 \
             --out out/release \
             --jobs 4 \
-            "${extra[@]}" >"$RUNNER_TEMP/tb322fc-build.log" 2>&1; then
+            ${extra[@]+"${extra[@]}"} >"$RUNNER_TEMP/tb322fc-build.log" 2>&1; then
             printf 'Stage-2 release build failed; full log will be encrypted and uploaded to a draft release.\n' >&2
             exit 1
           fi
