@@ -70,7 +70,7 @@ volatile int32_t armcpu_sleep_psci_last_rc = 0;
 volatile uint64_t armcpu_sleep_psci_ticks = 0;
 }
 // The board XNU patch's hook in ml_arm_sleep (osfmk/arm64/cpu.c): called on each core on its way to sleep, the boot core last.
-extern "C" void (*arm64_platform_sleep_hook) (boolean_t boot_cpu) __attribute__((weak_import));
+extern "C" __attribute__((weak)) void (*arm64_platform_sleep_hook) (boolean_t boot_cpu) = nullptr;
 extern "C" void ml_arm_sleep (void) __attribute__ ((noreturn));
 extern "C" boolean_t ml_is_quiescing (void);
 
@@ -638,7 +638,7 @@ bool ArmCpu::start (IOService *provider)
     PE_parse_boot_argn ("platform-sleep-wake-after", &wakeAfter, sizeof (wakeAfter));
     gSleepWakeAfterS = wakeAfter;
     __atomic_store_n (&armcpu_sleep_wake_after_s, wakeAfter, __ATOMIC_RELEASE);
-    if (sleep == 1 && &arm64_platform_sleep_hook && !skipGic && psciConduit (&gSleepHvc)) {
+    if (sleep == 1 && !skipGic && psciConduit (&gSleepHvc)) {
       gSleepEnabled = true;
       __atomic_store_n (&armcpu_sleep_enabled, 1U, __ATOMIC_RELEASE);
       arm64_platform_sleep_hook = &armcpuPlatformSleep;
