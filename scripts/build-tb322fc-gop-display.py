@@ -269,6 +269,11 @@ public:
   const OriginalLegacySwapRequest *request=nullptr;
   memcpy(&request,reinterpret_cast<const unsigned char *>(this)+{display['head']},sizeof(request));return request;
  }}
+ const OriginalLegacySwapRequest *queuedAfter(const OriginalLegacySwapRequest *request) const {{
+  const OriginalLegacySwapRequest *next=nullptr;
+  if(request)memcpy(&next,reinterpret_cast<const unsigned char *>(request)+{request['next']},sizeof(next));
+  return next;
+ }}
  // Tail queue: head {display['head']}, tail pointer {display['tail']}, each request's next {request['next']} and previous link {request['prev']};
  // the head moves to the current-swap slot {display['current']} for the original completion body.
  bool activateOnlyPendingSwap(const OriginalLegacySwapRequest *request) {{
@@ -506,6 +511,8 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '    IOReturn getColorRemapMode(uint32_t *mode) override {if(!mode){native_legacy_mode_observed(5,0,0,kIOReturnBadArgument);return kIOReturnBadArgument;}*mode=colorRemapMode;native_legacy_mode_observed(5,*mode,0,kIOReturnSuccess);return kIOReturnSuccess;}\n'),
         ('    IOReturn swapSetColorMatrix(void *,uint32_t,uint32_t) override {return kIOReturnSuccess;}\n',
          '    IOReturn swapSetColorMatrix(void *,uint32_t,uint32_t) override {native_legacy_mode_observed(6,0,0,kIOReturnSuccess);return kIOReturnSuccess;}\n'),
+        ('    bool finfoSupportIOSharedQueue() override {return false;}\n',
+         '    bool finfoSupportIOSharedQueue() {return false;}\n'),
     )
     for before, after in patches:
         if text.count(before) != 1:
@@ -957,8 +964,7 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '        }\n'
          '        const void *sourcePixels=(const void *)(sourceAddress+sourceOffset);\n'
          '        flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);\n',
-         '        NativeAdrenoSurfaceFenceInfo cpuE1={};\n'
-         '        if(fenceTimer && tbGopFenceWaitEnabled() && !gpuWrote(request,nullptr,&cpuE1)){transferred=true;return;}\n'
+         '        if(fenceTimer && tbGopFenceWaitEnabled() && !gpuWrote(request)){transferred=true;return;}\n'
          '        IOMemoryMap *source=tbMapSource(memory);\n'
          '        if(!source || !source->getVirtualAddress() || source->getLength()<allocation) {\n'
          '            native_legacy_transfer_observed(kIOReturnNoMemory,request,0);return;\n'
