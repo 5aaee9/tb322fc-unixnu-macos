@@ -530,10 +530,12 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '                if(descriptor && sourceBaseOffset<=descriptor->getLength() && offset+8<=descriptor->getLength()-sourceBaseOffset &&\n'
          '                   descriptor->readBytes(sourceBaseOffset+offset,pixel,8)==8) {\n'),
         ('            if(slot>=0) {\n'
-         '                native_legacy_swap_stage(1);\n'
-         '                flip(directSlots[slot].iova,uint32_t(sourceStride));directBoot=false;\n',
+         '                if(phase1) {\n',
          '            uint32_t planeIova=0;\n'
          '            if(slot>=0 && tb322fc_gop_plane_iova(directSlots[slot].iova,sourceBaseOffset,memory->getLength(),&planeIova)) {\n'
+         '                if(phase1) {\n'),
+        ('                native_legacy_swap_stage(1);\n'
+         '                flip(directSlots[slot].iova,uint32_t(sourceStride));directBoot=false;\n',
          '                native_legacy_swap_stage(1);\n'
          '                flip(planeIova,uint32_t(sourceStride));directBoot=false;\n'),
         ('        IOMemoryMap *source=memory->map(kIOMapAnywhere|kIOMapReadOnly|kIOMapCopybackCache);\n'
@@ -563,17 +565,14 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '                source->getLength(),sourceStride,width,height)) {\n',
          '                bootMapping->getLength(),video.v_rowBytes,sourcePixels,\n'
          '                sourceBytes,sourceStride,width,height)) {\n'),
-        ('        if(!source || PE_current_console(&video) || video.v_baseAddr!=bootMapping->getPhysicalAddress() || video.v_width!=width || video.v_height!=height)return;\n'
-         '        uint8_t *out=reinterpret_cast<uint8_t *>(bootMapping->getVirtualAddress());\n'
-         '        for(uint32_t y=0;y<height && uint64_t(y+1)*video.v_rowBytes<=bootMapping->getLength();++y)\n'
-         '            if(source->readBytes(uint64_t(y)*shownStride,out+uint64_t(y)*video.v_rowBytes,uint64_t(width)*4)!=uint64_t(width)*4)return;\n',
-         '        uint64_t sourceOffset=0,sourceBytes=0;\n'
-         '        const uint64_t baseOffset=native_legacy_surface_base_offset(directSlots[shownSlot].surface);\n'
-         '        if(!source || PE_current_console(&video) || video.v_baseAddr!=bootMapping->getPhysicalAddress() || video.v_width!=width || video.v_height!=height ||\n'
-         '           !tb322fc_gop_plane_span(baseOffset,shownStride,height,source->getLength(),&sourceOffset,&sourceBytes))return;\n'
-         '        uint8_t *out=reinterpret_cast<uint8_t *>(bootMapping->getVirtualAddress());\n'
-         '        for(uint32_t y=0;y<height && uint64_t(y+1)*video.v_rowBytes<=bootMapping->getLength();++y)\n'
-         '            if(source->readBytes(sourceOffset+uint64_t(y)*shownStride,out+uint64_t(y)*video.v_rowBytes,uint64_t(width)*4)!=uint64_t(width)*4)return;\n'),
+        ('        const uint64_t outLen=args.bootMap->getLength();\n'
+         '        const uint64_t rowBytes=uint64_t(args.width)*4;\n'
+         '        for(uint32_t y=0;y<args.height && uint64_t(y+1)*args.dstRowBytes<=outLen;++y)\n'
+         '            if(args.source->readBytes(uint64_t(y)*args.srcStride,out+uint64_t(y)*args.dstRowBytes,rowBytes)!=rowBytes)break;\n',
+         '        const uint64_t outLen=args.bootMap->getLength();\n'
+         '        const uint64_t rowBytes=uint64_t(args.width)*4;\n'
+         '        for(uint32_t y=0;y<args.height && uint64_t(y+1)*args.dstRowBytes<=outLen;++y)\n'
+         '            if(args.source->readBytes(uint64_t(y)*args.srcStride,out+uint64_t(y)*args.dstRowBytes,rowBytes)!=rowBytes)break;\n'),
         ('                       native_legacy_surface_bounds(width,height,native_legacy_surface_stride(surface),\n'
          '                           native_legacy_surface_allocation(surface),memory->getLength())) {\n',
          '                       native_legacy_surface_bounds(width,height,native_legacy_surface_stride(surface),\n'
@@ -619,13 +618,13 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '            }\n'
          '            stored=length;\n'),
         ('native_legacy_copy_timing_observed(copyEnd-copyStart,stored);}\n'
-         '        OSSafeReleaseNULL(source);transferred=true;countFormat(8);\n',
+         '        OSSafeReleaseNULL(source);transferred=true;countFormat(8);obsPath(4);\n',
          'native_legacy_copy_timing_observed(copyEnd-copyStart,stored);}\n'
          '        if(sampleFrame)native_legacy_gop_sample_end(sampleFrame,sampleTime,sampledSource,sourcePixels,\n'
          '            sourceStride,sourceOffset,native_legacy_surface_format(surface),scanout,video.v_rowBytes,width,height);\n'
          '        if(captureFrame)native_legacy_gop_frame_end(captureTime,native_legacy_surface_format(surface),\n'
          '            scanout,video.v_rowBytes,width,height);\n'
-         '        OSSafeReleaseNULL(source);transferred=true;countFormat(8);\n'),
+         '        OSSafeReleaseNULL(source);transferred=true;countFormat(8);obsPath(4);\n'),
     )
     for before, after in sample_patches:
         if text.count(before) != 1:
@@ -825,11 +824,13 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '        }\n'
          '        printf("TB322FC GopDisplay: direct armed mode=%u dpu_state=%08x primary=%d\\n",\n'
          '               mode,(&native_ufs_dpu_state)?(unsigned)native_ufs_dpu_state:0U,primary?1:0);\n'),
-        ('        mdp=reinterpret_cast<volatile uint32_t *>(mdpMap->getVirtualAddress());\n'
-         '        directOn=true;gDirectDisplay=this;\n',
+        ('        mdp=reinterpret_cast<volatile uint32_t *>(mdpMap->getVirtualAddress());\n',
          '        mdp=reinterpret_cast<volatile uint32_t *>(mdpMap->getVirtualAddress());\n'
-         '        tbProbeDirectPipes();\n'
-         '        directOn=true;gDirectDisplay=this;\n'
+         '        tbProbeDirectPipes();\n'),
+        ('        directOn=true;\n'
+         '        __atomic_store_n(&gDirectDisplay,this,__ATOMIC_RELEASE);\n',
+         '        directOn=true;\n'
+         '        __atomic_store_n(&gDirectDisplay,this,__ATOMIC_RELEASE);\n'
          '        printf("TB322FC GopDisplay: direct live mdp=%p pages=%p pipes=%u mask=%08x ctls=%u\\n",\n'
          '               (void *)mdp,(void *)directPages,tbDirectPipeCount,tbDirectFlushMask,tbDirectCtlCount);\n'),
         ('        if(!mdpMap || !directPages || !latchTimer || !fenceTimer || loop->addEventSource(fenceTimer)!=kIOReturnSuccess || loop->addEventSource(latchTimer)!=kIOReturnSuccess) {\n',
@@ -854,8 +855,12 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '        for(unsigned c=0;c<tbDirectCtlCount;++c) mdp[tbDirectCtlFlush[c]/4u]=tbDirectFlushMask;\n'
          '        __asm__ volatile("dsb sy" ::: "memory");\n'
          '    }\n'),
-        ('        if((mdp[kCtlFlush/4]&0x3) && ns<50000000ull){latchTimer->setTimeoutUS(500);return;}\n',
-         '        if((mdp[tbDirectCtlFlush[0]/4u]&tbDirectFlushMask) && ns<50000000ull){latchTimer->setTimeoutUS(500);return;}\n'),
+        ('        const uint32_t flush=mdp[kCtlFlush/4];\n'
+         '        gpuTraceEvent(GpuTraceDisplayLatch,0,traceId(latchRequest),flush,ns,shownSlot,pendingSlot);\n'
+         '        const bool pending=(flush&0x3)!=0, late=ns>=50000000ull;\n',
+         '        const uint32_t flush=mdp[tbDirectCtlFlush[0]/4u];\n'
+         '        gpuTraceEvent(GpuTraceDisplayLatch,0,traceId(latchRequest),flush,ns,shownSlot,pendingSlot);\n'
+         '        const bool pending=(flush&tbDirectFlushMask)!=0, late=ns>=50000000ull;\n'),
         ('        flip(kBootIova,kBootStride);directBoot=true;shownSlot=-1;\n',
          '        flip(tbDirectBootIova,tbDirectBootStride);directBoot=true;shownSlot=-1;\n'),
     )
@@ -920,11 +925,11 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '        tbSources[pick]={memory,view,tbSourceClock};\n'
          '        return view;\n'
          '    }\n'),
-        ('        const bool known=&native_adreno_fences_detail?native_adreno_fences_detail(&submitted,&retired,detail):\n'
-         '            (&native_adreno_fences && native_adreno_fences(&submitted,&retired));\n',
-         '        const bool known=&native_adreno_fences_detail?native_adreno_fences_detail(&submitted,&retired,detail):\n'
-         '            (&native_adreno_fences && native_adreno_fences(&submitted,&retired));\n'
-         '        if(!known && detail[2]==0 && !fenceCaptured){fenceFor=nullptr;return true;}\n'),
+        ('            known=&native_adreno_fences_detail?native_adreno_fences_detail(&submitted,&retired,detail):\n'
+         '                (&native_adreno_fences && native_adreno_fences(&submitted,&retired));\n',
+         '            known=&native_adreno_fences_detail?native_adreno_fences_detail(&submitted,&retired,detail):\n'
+         '                (&native_adreno_fences && native_adreno_fences(&submitted,&retired));\n'
+         '            if(!known && detail[2]==0 && !fenceCaptured){fenceFor=nullptr;return true;}\n'),
         ('    void free() override {stopVsync();if(logicalPM){PMstop();logicalPM=false;}primary=false;OSSafeReleaseNULL(bootMapping);native_legacy_parent_free(this);}\n',
          '    void free() override {stopVsync();tbClearSources();if(logicalPM){PMstop();logicalPM=false;}primary=false;OSSafeReleaseNULL(bootMapping);native_legacy_parent_free(this);}\n'),
         ('    void stop(IOService *provider) override {\n'
@@ -952,7 +957,8 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '        }\n'
          '        const void *sourcePixels=(const void *)(sourceAddress+sourceOffset);\n'
          '        flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);\n',
-         '        if(fenceTimer && tbGopFenceWaitEnabled() && !gpuWrote(request)){transferred=true;return;}\n'
+         '        NativeAdrenoSurfaceFenceInfo cpuE1={};\n'
+         '        if(fenceTimer && tbGopFenceWaitEnabled() && !gpuWrote(request,nullptr,&cpuE1)){transferred=true;return;}\n'
          '        IOMemoryMap *source=tbMapSource(memory);\n'
          '        if(!source || !source->getVirtualAddress() || source->getLength()<allocation) {\n'
          '            native_legacy_transfer_observed(kIOReturnNoMemory,request,0);return;\n'
@@ -997,8 +1003,8 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '                OSSafeReleaseNULL(source);native_legacy_transfer_observed(kIOReturnBadArgument,request,0);return;\n',
          '                if(captureFrame)native_legacy_gop_frame_abort();\n'
          '                native_legacy_transfer_observed(kIOReturnBadArgument,request,0);return;\n'),
-        ('        OSSafeReleaseNULL(source);transferred=true;countFormat(8);\n',
-         '        transferred=true;countFormat(8);\n'),
+        ('        OSSafeReleaseNULL(source);transferred=true;countFormat(8);obsPath(4);\n',
+         '        transferred=true;countFormat(8);obsPath(4);\n'),
     )
     for before, after in perf_patches:
         if text.count(before) != 1:
