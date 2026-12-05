@@ -122,16 +122,35 @@ def make_phase1_fat_payload(out_path: Path) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("wb") as f:
         f.truncate(4 * 1024 * 1024)
-    run(["mformat", "-i", str(out_path), "-F", "-v", "TB322FCP1", "::"])
+    # Do NOT pass -F (FAT32) on a 4 MiB volume: UEFI FatDxe requires FAT16 below 32 MiB.
+    run(["mformat", "-i", str(out_path), "-v", "TB322FCP1", "::"])
     run(["mmd", "-i", str(out_path), "::/EFI"])
     run(["mmd", "-i", str(out_path), "::/EFI/UniXNU"])
     cfg = out_path.parent / "unixnu.toml"
     cfg.write_text(
-        'title = "TB322FC UniXNU Phase 1 (macOS 27.3 Bring-Up)"\n'
-        "timeout = 10\n\n"
+        "version = 1\n"
+        "[boot]\n"
+        "timeout = -1\n"
+        'default = "fastboot"\n'
+        "[ui]\n"
+        'title = "TB322FC UniXNU Phase 1 (macOS 27.3)"\n'
+        "[kits]\n"
+        "autoload = false\n\n"
         "[[entry]]\n"
+        'id = "fastboot"\n'
         'title = "Reboot to Fastboot"\n'
-        'action = "fastboot"\n',
+        'type = "action"\n'
+        'action = "fastboot"\n\n'
+        "[[entry]]\n"
+        'id = "reset"\n'
+        'title = "Restart"\n'
+        'type = "action"\n'
+        'action = "reset"\n\n'
+        "[[entry]]\n"
+        'id = "shutdown"\n'
+        'title = "Power off"\n'
+        'type = "action"\n'
+        'action = "shutdown"\n',
         encoding="utf-8",
     )
     run(["mcopy", "-i", str(out_path), str(cfg), "::/EFI/UniXNU/unixnu.toml"])

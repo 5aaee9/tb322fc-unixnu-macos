@@ -59,52 +59,81 @@ def build_fat_payload(
     out_fat.parent.mkdir(parents=True, exist_ok=True)
     with out_fat.open("wb") as f:
         f.truncate(size_mib * 1024 * 1024)
-    run(["mformat", "-i", str(out_fat), "-F", "-v", "TB322FCOS", "::"])
+    # FAT32 requires >= 32 MiB; use FAT16 automatically for smaller Stage 1C payloads.
+    fmt_cmd = ["mformat", "-i", str(out_fat), "-v", "TB322FCOS", "::"]
+    if size_mib >= 36:
+        fmt_cmd.insert(1, "-F")
+    run(fmt_cmd)
     run(["mmd", "-i", str(out_fat), "::/EFI"])
     run(["mmd", "-i", str(out_fat), "::/EFI/UniXNU"])
-    run(["mmd", "-i", str(out_fat), "::/Payloads"])
+    run(["mmd", "-i", str(out_fat), "::/EFI/UniXNU/Payloads"])
 
+    initrd_line = 'initrd = "Payloads/scratch-data.img"\n' if (data_dbr and data_dbr.is_file()) else ""
     with tempfile.TemporaryDirectory(prefix="tb322fc-toml-") as tmp:
         toml_path = Path(tmp) / "unixnu.toml"
         lines = [
-            'title = "TB322FC macOS 27.3 (26C5035r)"',
+            "version = 1",
+            "[boot]",
             "timeout = 3",
+            'default = "xnu"',
+            "[ui]",
+            'title = "TB322FC macOS 27.3 (26C5035r)"',
+            "[kits]",
+            "autoload = false",
             "",
             "[[entry]]",
+            'id = "xnu"',
             'title = "Boot macOS 27.3"',
-            'loader = "darwin"',
-            'kernel = "\\\\Payloads\\\\kernel.macho"',
+            'type = "xnu"',
+            'path = "Payloads/kernel.macho"',
+            *(["initrd = \"Payloads/scratch-data.img\""] if initrd_line else []),
             f'args = "{boot_args_str}"',
         ]
         if data_dbr and data_dbr.is_file():
             lines += [
                 "",
                 "[[entry]]",
+                'id = "install"',
                 'title = "Initialize macOS Data and boot"',
-                'loader = "darwin"',
-                'kernel = "\\\\Payloads\\\\kernel.macho"',
+                'type = "xnu"',
+                'path = "Payloads/kernel.macho"',
+                'initrd = "Payloads/scratch-data.img"',
                 f'args = "{boot_args_str} data-reset=1"',
             ]
         lines += [
             "",
             "[[entry]]",
+            'id = "fastboot"',
             'title = "Reboot to Fastboot"',
+            'type = "action"',
             'action = "fastboot"',
+            "",
+            "[[entry]]",
+            'id = "reset"',
+            'title = "Restart"',
+            'type = "action"',
+            'action = "reset"',
+            "",
+            "[[entry]]",
+            'id = "shutdown"',
+            'title = "Power off"',
+            'type = "action"',
+            'action = "shutdown"',
             "",
         ]
         toml_path.write_text("\n".join(lines), encoding="utf-8")
         run(["mcopy", "-i", str(out_fat), str(toml_path), "::/EFI/UniXNU/unixnu.toml"])
 
-    run(["mcopy", "-i", str(out_fat), str(kernel_lzma), "::/Payloads/kernel.macho"])
-    run(["mcopy", "-i", str(out_fat), str(adt), "::/Payloads/kernel.macho.adt"])
+    run(["mcopy", "-i", str(out_fat), str(kernel_lzma), "::/EFI/UniXNU/Payloads/kernel.macho"])
+    run(["mcopy", "-i", str(out_fat), str(adt), "::/EFI/UniXNU/Payloads/kernel.macho.adt"])
     if trustcache and trustcache.is_file():
-        run(["mcopy", "-i", str(out_fat), str(trustcache), "::/Payloads/kernel.macho.trustcache"])
+        run(["mcopy", "-i", str(out_fat), str(trustcache), "::/EFI/UniXNU/Payloads/kernel.macho.trustcache"])
     if data_dbr and data_dbr.is_file():
-        run(["mcopy", "-i", str(out_fat), str(data_dbr), "::/Payloads/kernel.macho.ramdisk"])
+        run(["mcopy", "-i", str(out_fat), str(data_dbr), "::/EFI/UniXNU/Payloads/scratch-data.img"])
     if addon and addon.is_file():
-        run(["mcopy", "-i", str(out_fat), str(addon), "::/Payloads/kernel.macho.gpuaddon"])
+        run(["mcopy", "-i", str(out_fat), str(addon), "::/EFI/UniXNU/Payloads/kernel.macho.gpuaddon"])
     if policies and policies.is_file():
-        run(["mcopy", "-i", str(out_fat), str(policies), "::/Payloads/kernel.macho.policies"])
+        run(["mcopy", "-i", str(out_fat), str(policies), "::/EFI/UniXNU/Payloads/kernel.macho.vroot"])
 
 
 def main() -> None:
