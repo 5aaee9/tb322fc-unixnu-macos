@@ -10,8 +10,8 @@ on:
         default: both
       target:
         type: choice
-        options: [DEBUG, RELEASE]
-        default: DEBUG
+        options: [RELEASE, DEBUG]
+        default: RELEASE
 
 permissions:
   contents: read

@@ -37,7 +37,7 @@ def load_bootargs() -> list[str]:
     return args
 
 
-def check_bootargs(args: list[str]) -> str:
+def check_bootargs(args: list[str], *, require_storage: bool = True) -> str:
     joined = " ".join(args)
     raw_len = len(joined.encode("ascii"))
     if raw_len > MAX_COMMAND_LINE_BYTES:
@@ -45,6 +45,8 @@ def check_bootargs(args: list[str]) -> str:
     if len(set(args)) != len(args):
         raise SystemExit("duplicate entries detected in [payload].kernel_args")
     for req in REQUIRED_FLAGS:
+        if not require_storage and req == "native-source-storage=1":
+            continue
         if req not in args:
             raise SystemExit(f"missing required boot-arg: {req}")
     return joined

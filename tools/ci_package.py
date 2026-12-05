@@ -65,12 +65,20 @@ def build_fat_payload(
     addon: Path | None,
     policies: Path | None,
     root_partition: str,
+    extra_args: list[str] | None = None,
 ) -> None:
     args = [
         f"tb322fc-root-partition={root_partition}" if a.startswith("tb322fc-root-partition=") else a
         for a in load_bootargs()
     ]
-    boot_args_str = check_bootargs(args)
+    if policies is None:
+        args = ["native-source-storage=0" if a == "native-source-storage=1" else a for a in args]
+    if extra_args:
+        for item in extra_args:
+            key = item.split("=", 1)[0] if "=" in item else item
+            args = [a for a in args if (a.split("=", 1)[0] if "=" in a else a) != key]
+            args.append(item)
+    boot_args_str = check_bootargs(args, require_storage=(policies is not None))
 
     out_fat.parent.mkdir(parents=True, exist_ok=True)
     with out_fat.open("wb") as f:
@@ -164,6 +172,7 @@ def main() -> None:
     parser.add_argument("--policies", type=Path)
     parser.add_argument("--payload-mib", type=int, default=80)
     parser.add_argument("--root-partition", default="unixnu")
+    parser.add_argument("--extra-args", default="", help="Space-separated extra/override kernel boot-args")
     parser.add_argument("--clang", default="clang")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -189,6 +198,7 @@ def main() -> None:
             args.addon.resolve() if args.addon else None,
             args.policies.resolve() if args.policies else None,
             args.root_partition,
+            args.extra_args.split() if args.extra_args.strip() else None,
         )
         fat_bytes = fat.read_bytes()
         shim = tmp / "BootShim.bin"

@@ -199,7 +199,7 @@ def main() -> None:
     parser.add_argument("--toolchain", type=Path, required=True,
                         help="Directory containing clang, lld-link, llvm-lib, llvm-rc")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--target", choices=("DEBUG", "RELEASE"), default="DEBUG")
+    parser.add_argument("--target", choices=("DEBUG", "RELEASE"), default="RELEASE")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     args = parser.parse_args()
 
