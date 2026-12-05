@@ -79,11 +79,32 @@ PLATFORM = [
 ]
 
 
-def coalesce_weak_for_fixup_chains(objects: list[Path]) -> None:
-    """Coalesce duplicate weak symbols across libTb322fcA830.a and clear N_WEAK_DEF
-    on kept extern "C" defaults so arm64e ld64 -fixup_chains emits zero chained-fixup imports."""
+def scan_external_strong_symbols(tree: Path, self_dir: Path) -> set[str]:
+    """Collect strong external symbols already defined by sibling archives (e.g. libArmCpu.a)."""
+    archives = [
+        p for p in sorted((tree / "build").glob("*/*.a"))
+        if p.parent.resolve() != self_dir.resolve()
+    ]
+    if not archives:
+        return set()
+    out = subprocess.check_output(["xcrun", "nm", "-m", *[str(a) for a in archives]], text=True)
+    strong: set[str] = set()
+    for line in out.splitlines():
+        if " weak external " in line or "(undefined)" in line:
+            continue
+        if " external " in line:
+            sym = line.rsplit(" ", 1)[-1].strip()
+            if sym:
+                strong.add(sym)
+    return strong
+
+
+def coalesce_weak_for_fixup_chains(tree: Path, self_dir: Path, objects: list[Path]) -> None:
+    """Clear N_WEAK_DEF on one copy of each unoverridden extern "C" weak default so arm64e
+    ld64 -fixup_chains binds it statically (0 chained fixup imports) without mutating LC_DYSYMTAB."""
     N_STAB, N_PEXT, N_TYPE, N_EXT, N_SECT, N_WEAK_DEF = 0xE0, 0x10, 0x0E, 0x01, 0x0E, 0x0080
 
+    external_strong = scan_external_strong_symbols(tree, self_dir)
     datas = [bytearray(p.read_bytes()) for p in objects]
     defs: dict[str, list[tuple[int, int, int, bool, bool]]] = {}
 
@@ -112,37 +133,35 @@ def coalesce_weak_for_fixup_chains(objects: list[Path]) -> None:
             defs.setdefault(name, []).append((idx, at, n_desc, bool(n_desc & N_WEAK_DEF), bool(n_type & N_PEXT)))
 
     modified: set[int] = set()
-    coalesced = 0
-    strengthened = 0
+    strengthened: list[str] = []
+    deferred_external: list[str] = []
 
-    for name, entries in defs.items():
+    for name, entries in sorted(defs.items()):
+        if name.startswith("__Z"):
+            continue
         strong = [e for e in entries if not e[3]]
         if len(strong) > 1:
             names = ", ".join(objects[e[0]].name for e in strong)
             raise SystemExit(f"tb322fc-a830: duplicate strong symbol {name} in {names}")
-        keep = strong[0] if strong else entries[0]
-
-        # Drop duplicate copies (turn into undefined external reference)
-        if len(entries) > 1:
-            for idx, at, _, _, _ in entries:
-                if (idx, at) == (keep[0], keep[1]):
-                    continue
-                strx = struct.unpack_from("<I", datas[idx], at)[0]
-                struct.pack_into("<IBBHQ", datas[idx], at, strx, N_EXT, 0, 0, 0)
-                modified.add(idx)
-            coalesced += 1
-
-        # Clear N_WEAK_DEF on kept non-private extern "C" weak defaults (e.g. armcpu_spi_attach
-        # referenced from const A830IrqPlatform kArmCpu in __DATA) so ld64 doesn't emit weak imports.
-        k_idx, k_at, k_desc, k_weak, k_pext = keep
-        if k_weak and not k_pext and not name.startswith("__Z"):
+        if strong:
+            continue
+        if name in external_strong:
+            deferred_external.append(name)
+            continue
+        # All copies are weak and no sibling archive provides a strong definition:
+        # strengthen the first copy (in-place N_WEAK_DEF clear, keeping LC_DYSYMTAB valid).
+        k_idx, k_at, k_desc, k_weak, k_pext = entries[0]
+        if k_weak and not k_pext:
             struct.pack_into("<H", datas[k_idx], k_at + 6, k_desc & ~N_WEAK_DEF)
             modified.add(k_idx)
-            strengthened += 1
+            strengthened.append(name)
 
     for idx in modified:
         objects[idx].write_bytes(bytes(datas[idx]))
-    print(f"tb322fc-a830: coalesced {coalesced} weak symbol groups, strengthened {strengthened} C weak defaults")
+    print(
+        f"tb322fc-a830: strengthened {len(strengthened)} weak C defaults; "
+        f"left {len(deferred_external)} to sibling archives ({', '.join(deferred_external[:8])})"
+    )
 
 
 def stage_firmware(device: Path, output: Path) -> Path | None:
@@ -287,7 +306,7 @@ def main() -> None:
                 obj = late
             objects.append(obj)
 
-    coalesce_weak_for_fixup_chains(objects)
+    coalesce_weak_for_fixup_chains(tree, output, objects)
     pack_archive_and_invalidate(tree, output / "libTb322fcA830.a", objects, "a830")
 
 
