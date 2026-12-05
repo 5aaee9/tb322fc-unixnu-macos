@@ -302,6 +302,11 @@ extern "C" uint32_t adreno830_board_hang_ms(void)
     return __atomic_load_n(&gHangMs, __ATOMIC_RELAXED);
 }
 
+extern "C" bool adreno830_qualification_log_ready(void)
+{
+    return false;
+}
+
 extern "C" IOReturn tb322fc_a830_board_start(unsigned level)
 {
     static uint32_t started = 0;
