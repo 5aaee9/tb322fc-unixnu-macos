@@ -85,8 +85,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           JOBS: '4'
         run: python3 tools/ci_kernel.py ${{ inputs.stage }}
-      - name: Build Stage 2 NativeSoftMetal.bundle
-        run: python3 scripts/build-tb322fc-soft-metal.py --out out/softmetal
       - name: Record XNU cache state
         run: python3 tools/ci_cache.py record --key "${{ steps.cache-key.outputs.xnu-key }}"
       - name: Save XNU object cache
@@ -106,6 +104,8 @@ jobs:
         with:
           path: .work/UniXNU/out/feeds
           key: ${{ steps.cache-key.outputs.feeds-key }}
+      - name: Build Stage 2 NativeSoftMetal.bundle
+        run: python3 scripts/build-tb322fc-soft-metal.py --out out/softmetal
       - name: Prepare clean-room upload bundle (encrypt prelinked kernel when age recipient is set)
         env:
           ARTIFACT_RECIPIENT: ${{ vars.UNIXNU_ARTIFACT_RECIPIENT }}

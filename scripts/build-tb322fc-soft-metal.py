@@ -39,6 +39,7 @@ def main() -> None:
         "-Wextra",
         str(src_dir / "NativeSoftMetalPlugin.mm"),
         "-framework", "Foundation",
+        "-framework", "IOKit",
         "-framework", "Metal",
         "-framework", "IOGPU",
         "-o", str(binary),
