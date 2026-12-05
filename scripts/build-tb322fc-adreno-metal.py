@@ -53,6 +53,18 @@ def apply_a830_turnip_hunks(mesa: Path) -> None:
     if "0x44050001" not in knl_text:
         knl_text = knl_text.replace(chip_anchor, chip_add, 1)
 
+    coh_anchor = (
+        "   device->has_cached_coherent_memory = !!(dw.params.flags & NativeAdrenoParamsOwnedCoherent);\n"
+    )
+    coh_replace = (
+        "   device->has_cached_coherent_memory =\n"
+        "      !!(dw.params.flags & NativeAdrenoParamsOwnedCoherent) || info->chip_id == 0x44050001;\n"
+    )
+    if coh_anchor not in knl_text and coh_replace not in knl_text:
+        raise SystemExit("tu_knl_darwin.cc: missing has_cached_coherent_memory anchor")
+    if coh_anchor in knl_text:
+        knl_text = knl_text.replace(coh_anchor, coh_replace, 1)
+
     submit_anchor = (
         "      const uint64_t began = tu_trace_clock_ns();\n"
         "      kern_return_t kr = use_manifest\n"
@@ -102,8 +114,8 @@ def ensure_mesa_source(ux: Path) -> None:
     mesa_dir = ux / ".cache/mesa-work"
     a830_patch = ux / A830_PATCH_REL
 
-    # If restored from cache at the exact commit with all patches (including A830) intact, keep mtimes for ninja!
-    if (mesa_dir / ".git").exists() and a830_patch.is_file():
+    # If restored from cache at the exact commit with the current A830 patch intact, keep mtimes for ninja!
+    if (mesa_dir / ".git").exists() and a830_patch.is_file() and "has_cached_coherent_memory" in a830_patch.read_text():
         head = subprocess.check_output(["git", "-C", str(mesa_dir), "rev-parse", "HEAD"], text=True).strip()
         if head == commit:
             if A830_PATCH_REL not in pins["patches"]:

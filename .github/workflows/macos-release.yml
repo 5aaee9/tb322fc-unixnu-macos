@@ -129,6 +129,8 @@ jobs:
             .work/UniXNU/build/adreno-metal-bridge/macos27
             ~/.cargo/registry
           key: tb322fc-gpu-userspace-v1-${{ hashFiles('upstream.lock.json', 'scripts/build-tb322fc-adreno-metal.py') }}
+          restore-keys: |
+            tb322fc-gpu-userspace-v1-
       - name: Compute content-addressed XNU cache keys
         id: cache-key
         run: python3 tools/ci_cache.py key --github-output "$GITHUB_OUTPUT"
