@@ -1,0 +1,91 @@
+name: TB322FC UEFI Firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: UEFI build phase (1 = RamDisk menu test boot.img, 2 = EldenPayloadDxe + LZMA DarwinBoot FD, both = 1 and 2)
+        type: choice
+        options: [1, 2, both]
+        default: both
+      target:
+        type: choice
+        options: [DEBUG, RELEASE]
+        default: DEBUG
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tb322fc-uefi
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+jobs:
+  uefi:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Check out UniXNU-tb322fc
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check out pinned UniXNU/UniXNU
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: f383c9fad229bee0e9b2161fd05c6eaf78bc858e
+          path: .work/UniXNU
+          persist-credentials: false
+      - name: Check out pinned mu_wide_platforms
+        uses: actions/checkout@v4
+        with:
+          repository: sunflower2333/mu_wide_platforms
+          ref: 3e1d052064beb6e59cda3cfba87d50e6cc088174
+          path: .work/mu_wide_platforms
+          submodules: recursive
+          persist-credentials: false
+      - name: Install EDK2 LLVM/LLD and FAT tools
+        run: |
+          brew install llvm@22 lld@22 mtools dtc nasm acpica
+          llvm=$(brew --prefix llvm@22)
+          lld=$(brew --prefix lld@22)
+          mkdir -p .cache/edk2-llvm22
+          for tool in clang llvm-lib llvm-rc; do
+            ln -sfn "$llvm/bin/$tool" ".cache/edk2-llvm22/$tool"
+          done
+          ln -sfn "$lld/bin/lld-link" ".cache/edk2-llvm22/lld-link"
+      - name: Build UEFI Phase 1 (RAM-boot menu test image)
+        if: ${{ inputs.phase == '1' || inputs.phase == 'both' }}
+        run: |
+          python3 tools/ci_firmware.py \
+            --phase 1 \
+            --mu .work/mu_wide_platforms \
+            --unixnu .work/UniXNU \
+            --toolchain .cache/edk2-llvm22 \
+            --target "${{ inputs.target }}" \
+            --out out/uefi \
+            --jobs 4
+      - name: Build UEFI Phase 2 (EldenPayloadDxe + DarwinBoot LZMA FD)
+        if: ${{ inputs.phase == '2' || inputs.phase == 'both' }}
+        run: |
+          python3 tools/ci_firmware.py \
+            --phase 2 \
+            --mu .work/mu_wide_platforms \
+            --unixnu .work/UniXNU \
+            --toolchain .cache/edk2-llvm22 \
+            --target "${{ inputs.target }}" \
+            --out out/uefi \
+            --jobs 4
+      - name: Upload UEFI artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tb322fc-uefi-${{ inputs.phase }}-${{ inputs.target }}-${{ github.run_id }}
+          path: out/uefi/
+          retention-days: 14

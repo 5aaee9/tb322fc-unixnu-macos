@@ -1,0 +1,34 @@
+Subject: [PATCH] tb322fc: preserve MPIDR Aff2 for SM8750P Oryon prime cores
+
+SM8750P Oryon prime cores (cpu6/cpu7) have MPIDR 0x10000/0x10100 (Aff2=1).
+Preserve 0xFFFFFF in start.s and ml_get_cpu_number() so they do not alias cpu0/cpu1.
+
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+index 736b1aa..0b33705 100644
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -1473,7 +1473,8 @@ ml_get_boot_cluster_type(void)
+ int
+ ml_get_cpu_number(uint32_t phys_id)
+ {
+-	phys_id &= MPIDR_AFF1_MASK | MPIDR_AFF0_MASK;
++	/* SM8750P (Oryon): Prime cores use Aff2=1 (0x10000, 0x10100). */
++	phys_id &= MPIDR_AFF2_MASK | MPIDR_AFF1_MASK | MPIDR_AFF0_MASK;
+ 
+ 	for (unsigned i = 0; i < topology_info.num_cpus; i++) {
+ 		if (topology_info.cpus[i].phys_id == phys_id) {
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+index d66c616..5dd014f 100644
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -145,7 +145,9 @@ LEXT(reset_vector)
+ 	adrp	x19, EXT(ResetHandlerData)@page			// Get address of the reset handler data
+ 	add		x19, x19, EXT(ResetHandlerData)@pageoff
+ 	mrs		x15, MPIDR_EL1						// Load MPIDR to get CPU number
+-#if HAS_CLUSTER
++#if 1 /* SM8750P Oryon: cores are distinguished across Aff2|Aff1|Aff0 */
++	and		x0, x15, #0xFFFFFF
++#elif HAS_CLUSTER
+ 	and		x0, x15, #0xFFFF					// CPU number in Affinity0, cluster ID in Affinity1
+ #else
+ 	and		x0, x15, #0xFF						// CPU number is in MPIDR Affinity Level 0

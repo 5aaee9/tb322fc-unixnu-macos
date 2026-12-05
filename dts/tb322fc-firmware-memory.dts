@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Sanitized 16 GB TB322FC firmware memory & reservation layout reference.
+// Cross-checked against nixos-tb322fc-linux and TB322FC SM8750P measurements.
+
+/dts-v1/;
+
+/ {
+	model = "Lenovo Legion Tab Y700 Gen 4";
+	compatible = "lenovo,elden", "qcom,sm8750";
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		framebuffer@fc800000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0xfc800000 0x0 0x02b00000>;
+			width = <1904>;
+			height = <3040>;
+			stride = <(1904 * 4)>;
+			format = "a8r8g8b8";
+		};
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x81960000 0x0 0x000a0000>,
+		      <0x0 0x81a40000 0x0 0x001c0000>,
+		      <0x0 0x81cf4000 0x0 0x0000c000>,
+		      <0x0 0x82460000 0x0 0x00040000>,
+		      <0x0 0x82800000 0x0 0x02200000>,
+		      <0x0 0x89d80000 0x0 0x01c80000>,
+		      <0x0 0xa2880000 0x0 0x15780000>,
+		      <0x0 0xb81c0000 0x0 0x1cc63000>,
+		      <0x0 0xd5100000 0x0 0x02f00000>,
+		      <0x0 0xe3720000 0x0 0x1c0e0000>,
+		      <0x8 0x80000000 0x0 0x2f900000>,
+		      <0x8 0xb0000000 0x0 0x07500000>,
+		      <0x8 0xc0000000 0x3 0x40000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		gunyah-hyp@80000000 { reg = <0x0 0x80000000 0x0 0x01200000>; no-map; };
+		cpucp@81200000 { reg = <0x0 0x81200000 0x0 0x00200000>; no-map; };
+		aop-cmd-db@81c60000 { compatible = "qcom,cmd-db"; reg = <0x0 0x81c60000 0x0 0x00020000>; no-map; };
+		smem@81d00000 { compatible = "qcom,smem"; reg = <0x0 0x81d00000 0x0 0x00200000>; no-map; };
+		mpss@8ba00000 { reg = <0x0 0x8ba00000 0x0 0x0f600000>; no-map; };
+		adspslpi@9ee00000 { reg = <0x0 0x9ee00000 0x0 0x03a80000>; no-map; };
+		hwfence-shbuf@d4e23000 { reg = <0x0 0xd4e23000 0x0 0x002dd000>; };
+		tz-merged@d8000000 { reg = <0x0 0xd8000000 0x0 0x00600000>; no-map; };
+		trust-ui-vm@f3800000 { reg = <0x0 0xf3800000 0x0 0x04400000>; no-map; };
+		oem-vm@f7c00000 { reg = <0x0 0xf7c00000 0x0 0x04c00000>; no-map; };
+		splash-region@fc800000 { reg = <0x0 0xfc800000 0x0 0x02b00000>; no-map; };
+		uefi-fd@ff300000 { reg = <0x0 0xff300000 0x0 0x00400000>; no-map; };
+		llcc-lpi@ff800000 { reg = <0x0 0xff800000 0x0 0x00800000>; no-map; };
+	};
+};

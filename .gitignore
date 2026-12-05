@@ -1,0 +1,33 @@
+# Build outputs & third-party checkouts
+.work/
+out/
+third_party/
+.cache/
+local-inputs/
+private/
+local.toml
+
+# Secrets, keys, device-specific images & Apple payloads
+*.age
+*.age.part-*
+*.ipsw
+*.dmg
+*.img
+*.dbr
+*.fd
+*.efi
+*.macho
+*.macho.*
+*.trustcache
+*.gpuaddon
+*.bin
+!assets/verified/*.txt
+*.key
+age.key
+*.dtb
+
+# Python / OS noise
+__pycache__/
+*.pyc
+.DS_Store
+.venv/

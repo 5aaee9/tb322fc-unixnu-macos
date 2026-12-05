@@ -1,0 +1,13 @@
+# Local SoC and device package feeds for UniXNU-tb322fc.
+# Upstream Apple OSS and EDK2 sources come from UniXNU/UniXNU feeds.toml and
+# profiles/os/macos-27.3-26C5035r/profile.toml.
+
+[[source]]
+name = "sm8750"
+kind = "soc"
+local = "soc/sm8750"
+
+[[source]]
+name = "tb322fc"
+kind = "package"
+local = "package"

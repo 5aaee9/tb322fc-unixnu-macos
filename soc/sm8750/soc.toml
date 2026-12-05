@@ -1,0 +1,6 @@
+schema_version = 2
+
+[soc]
+name = "sm8750"
+codename = "pakala"
+description = "Qualcomm Snapdragon 8 Elite (SM8750 / SM8750P) local SoC layer for TB322FC"

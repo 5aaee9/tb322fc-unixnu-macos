@@ -1,0 +1,161 @@
+schema_version = 2
+
+[board]
+name = "tb322fc"
+soc = "SM8750P"
+soc_source = "sm8750"
+os_profile = "macos-27.3-26C5035r"
+kit = "tb322fc"
+model_id = "TB322FC"
+description = "Lenovo Legion Tab Y700 Gen 4 (TB322FC / elden, SM8750P): clean-room macOS 27.3 bring-up"
+example = false
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "SoftwareAES", "AppleKeyStoreState", "RamBlock", "ShengUfs"]
+
+[device_tree]
+source = "device:dts/tb322fc.dts"
+include_dirs = ["soc:dts"]
+
+[kernel]
+defconfig = "tb322fc_macos_defconfig"
+config_fragments = [
+  "arch:configs/common.config",
+  "soc:configs/sm8750.config",
+  "os:configs/macos.config",
+]
+patch_series = [
+  "arch:patches/xnu/series",
+  "device:patches/pre-os/series",
+  "os:patches/xnu/series",
+  "device:patches/xnu/core/series",
+]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-tb322fc-armcpu.py",
+  "build-libpthread-kernel.py",
+  "build-tb322fc-usb-cdc.py",
+  "build-tb322fc-source-storage.py",
+  "build-tb322fc-macos27-services.py",
+  "build-tb322fc-gop-display.py",
+]
+
+[package.defconfig]
+"macos-27.3-26C5035r" = "tb322fc_macos_defconfig"
+
+[firmware]
+baseline = "mu_wide_platforms"
+device = "lenovo-y700g4"
+dsc = "Platforms/PakalaPkg/PakalaNoSb.dsc"
+fd = "Build/PakalaPkg/{target}_CLANGPDB/FV/SM8750_EFI.fd"
+fd_base = "0xff300000"
+fd_size = "0x00400000"
+boot_partition_max_bytes = 100663296
+
+[board.hardware]
+display = "1904x3040 bonded dual-DSI + DSC"
+timebase_hz = 19200000
+dram_base = "0x80000000"
+gic_distributor = "0x16000000"
+gic_redistributors = "0x16080000"
+gic_redistributor_stride = "0x40000"
+ufs_host = "0x1d84000"
+ufs_phy = "0x1d80000"
+ufs_gcc_page = "0x177000"
+ufs_smmu_base = "0x15000000"
+ufs_smmu_sid = "0x60"
+usb_dwc3 = "0x0a600000"
+usb_qscratch = "0x0a6f8800"
+usb_gcc_page = "0x139000"
+usb_smmu_sid = "0x40"
+framebuffer_base = "0xfc800000"
+framebuffer_aperture = "0x2b00000"
+framebuffer_width = 1904
+framebuffer_height = 3040
+framebuffer_stride = 7616
+framebuffer_format = "a8r8g8b8"
+
+# Capacity ceiling for dedicated dual/tri-boot partition (4 KiB logical blocks).
+# Default targets a dedicated 255 GiB LUN 0 partition (e.g. rootfs / unixnu);
+# override at build time via TB322FC_ROOT_PARTITION or at boot via
+# tb322fc-root-partition=<name>. Stage 1 RAM boot writes nothing to disk.
+[userdata]
+target_partition = "unixnu"
+first_lba = 5972392
+last_lba = 123399995
+lba_bytes = 4096
+data_gib = 90
+
+[payload]
+# Embedded FAT32 payload carried inside boot.img behind BootShim + 4 MiB UEFI FD.
+# With LZMA-compressed kernel (~24 MiB) + data.dbr (~22 MiB) + SoftMetal/boot-shims
+# (< 6 MiB), the entire boot.img stays well under the 96 MiB boot_a/boot_b budget.
+size_mib = 80
+kernel_args = [
+  "-v",
+  "serial=3",
+  "debug=0x14e",
+  "kt_fixed_zones=120",
+  "-no_slto_panic",
+  "use_contiguous_hint=0",
+  "smp=1",
+  "armcpu-spi-ipi=1",
+  "armcpu-self-ipi=1",
+  "timebase-hz=24000000",
+  "kern.maxvnodes=65536",
+  "tb322fc-gop-console=1",
+  "tb322fc-usb-early=1",
+  "tb322fc-wdog-keepalive=1",
+  "tb322fc-panic-fastboot=1",
+  "native-source-storage=1",
+  "native-ufs-root=1",
+  "tb322fc-root-partition=unixnu",
+  "data-persist=2",
+  "apfs-boot-shim=1",
+  "disable-watchdogd=1",
+  "aks=1",
+  "aks-sls=3",
+  "no-lc=1",
+  "kc-segment-release=0",
+  "tb322fc-gop=1",
+  "offline-legacy-gop=1",
+  "offline-legacy-validate=1",
+  "offline-legacy-transfer=1",
+  "offline-legacy-pm=1",
+  "offline-legacy-phase=4",
+  "offline-legacy-register=1",
+  "offline-legacy-cpu-present=1",
+  "tb322fc-soft-gpu=1",
+  "gpu-addon=1",
+  "gpu-bundle-system=1",
+  "vsync=60",
+  "vsync-fixed=1",
+]
+
+[adt.chosen.u32]
+# SM8750P has no Apple CTRR; omitting triggers ml_unsafe_kernel_text() assertion.
+kernel-ctrr-to-be-enabled = 0
+
+[adt.product.string]
+# Override Mac17,11 PROLED XDR Rec2020/P3A so WindowServer selects 8-bit BGRA for GOP scanout.
+artwork-display-gamut = "sRGB"
+ideal-screen-colorspace = "sRGB"
+product-name = "Lenovo Legion Tab Y700 Gen 4"
+product-soc-name = "Snapdragon 8 Elite"
+
+[adt.product.u32]
+# TB322FC has no camera notch; clear inherited Mac17,11 cutout flag.
+partially-occluded-display = 0
+oled-display = 0
+
+[payload.adt]
+# Mac17,11 / T6050 identity for macos-27.3-26C5035r.
+chip_id = "0x6050"
+# 13 GiB - 2 MiB contiguous high RAM window (0x8c0000000..0xc00000000 on 16 GB TB322FC).
+owned_memory_size = "0x33fe00000"
+owned_memory_excluded_ranges = 64
+owned_memory_outside_ranges = 64
+loader_inputs = true

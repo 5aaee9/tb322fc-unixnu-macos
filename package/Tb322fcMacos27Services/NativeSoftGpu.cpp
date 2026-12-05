@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// NativeSoftGpu: deferred IOAccelerator subclass advertising MetalPluginName="NativeSoftMetal"
+// so macOS 27.3 WindowServer composites via software CompositorSW onto GopDisplay in Stage 2
+// before Adreno 830 Metal acceleration is enabled.
+#include <IOKit/IOLib.h>
+#include <IOKit/IOService.h>
+#include <IOKit/IOUserClient.h>
+#include <libkern/c++/OSString.h>
+#include <libkern/c++/OSSymbol.h>
+#include <pexpert/pexpert.h>
+#include <string.h>
+
+extern "C" void proc_selfname(char *, int);
+extern "C" const OSMetaClass *native_tb322fc_accel_parent(void);
+
+class NativeSoftAccelerator : public IOService {
+    OSDeclareDefaultStructors(NativeSoftAccelerator)
+private:
+    uint8_t accelPad[0x100];
+public:
+    bool start(IOService *provider) override;
+    IOReturn newUserClient(task_t owningTask, void *securityID, UInt32 type,
+                           OSDictionary *properties, IOUserClient **handler) override;
+    OSObject *copyProperty(const OSSymbol *key) const override;
+    OSObject *copyProperty(const OSString *key) const override;
+    OSObject *copyProperty(const char *key) const override;
+};
+
+NativeSoftAccelerator::MetaClass NativeSoftAccelerator::gMetaClass;
+const OSMetaClass * const NativeSoftAccelerator::metaClass = &NativeSoftAccelerator::gMetaClass;
+const OSMetaClass * const NativeSoftAccelerator::superClass = &IOService::gMetaClass;
+NativeSoftAccelerator::NativeSoftAccelerator(const OSMetaClass *meta) : IOService(meta)
+{
+    memset(accelPad, 0, sizeof(accelPad));
+}
+NativeSoftAccelerator::~NativeSoftAccelerator() {}
+const OSMetaClass *NativeSoftAccelerator::getMetaClass() const { return &gMetaClass; }
+NativeSoftAccelerator::MetaClass::MetaClass()
+    : OSMetaClass("NativeSoftAccelerator", native_tb322fc_accel_parent(), sizeof(NativeSoftAccelerator)) {}
+OSDefineBasicStructors(NativeSoftAccelerator, IOService)
+OSDefineOperatorMethods(NativeSoftAccelerator)
+
+extern "C" IOService *native_soft_gpu_allocate(void)
+{
+    return OSTypeAlloc(NativeSoftAccelerator);
+}
+
+bool NativeSoftAccelerator::start(IOService *provider)
+{
+    if (!provider || !IOService::start(provider)) {
+        return false;
+    }
+    registerService();
+    IOLog("TB322FC NativeSoftGpu: registered software Metal accelerator (MetalPluginName=NativeSoftMetal)\n");
+    return true;
+}
+
+IOReturn NativeSoftAccelerator::newUserClient(task_t, void *, UInt32 type, OSDictionary *, IOUserClient **handler)
+{
+    if (handler) {
+        *handler = nullptr;
+    }
+    static uint32_t logged = 0;
+    if (__atomic_fetch_add(&logged, 1u, __ATOMIC_RELAXED) < 16u) {
+        char name[24] = {};
+        proc_selfname(name, sizeof(name));
+        IOLog("TB322FC NativeSoftGpu: %s open type=%#x refused (Stage 2 SW path)\n", name, (unsigned)type);
+    }
+    return kIOReturnUnsupported;
+}
+
+OSObject *NativeSoftAccelerator::copyProperty(const OSSymbol *key) const
+{
+    return key ? IORegistryEntry::copyProperty(key) : nullptr;
+}
+
+OSObject *NativeSoftAccelerator::copyProperty(const OSString *key) const
+{
+    return key ? IORegistryEntry::copyProperty(key) : nullptr;
+}
+
+OSObject *NativeSoftAccelerator::copyProperty(const char *key) const
+{
+    return key ? IORegistryEntry::copyProperty(key) : nullptr;
+}

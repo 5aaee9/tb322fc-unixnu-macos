@@ -1,0 +1,200 @@
+Subject: [PATCH] tb322fc: hook early GOP console, polled DWC3 USB CDC, and panic recovery
+
+Wires early GOP text console (tb322fc-gop-console=1), early DWC3 USB CDC-ACM
+console/watchdog/panic-to-fastboot hooks in libTb322fcUsbCdc.a, and guards NULL panic_info.
+
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+index 7244f57..191fbec 100644
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -642,6 +642,12 @@ arm_init(
+ 
+ 	/* setup console output */
+ 	PE_init_printf(FALSE);
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++	{
++		extern void tb322fc_usb_early_init(void);
++		tb322fc_usb_early_init();
++	}
++#endif
+ 
+ #if __arm64__
+ #if DEBUG
+diff --git a/osfmk/arm/model_dep.c b/osfmk/arm/model_dep.c
+index be2252c..91a4b27 100644
+--- a/osfmk/arm/model_dep.c
++++ b/osfmk/arm/model_dep.c
+@@ -948,6 +948,11 @@ SavePanicInfo(
+ 	 * and see your PC here, look down a few frames to see your
+ 	 * early-boot panic there.
+ 	 */
++#if defined(XNU_TB322FC_MACOS27_SERVICES) && XNU_TB322FC_MACOS27_SERVICES
++	if (!panic_info) {
++		return;
++	}
++#endif
+ 	while (!panic_info || panic_info->eph_panic_log_offset == 0) {
+ 		// rdar://87170225 (PanicHardening: audit panic code for naked spinloops)
+ 		// rdar://88094367 (Add test hooks for panic at different stages in XNU)
+diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+index 7aae936..67356af 100644
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -256,7 +256,12 @@ get_cons_ops_index(void)
+ static inline void
+ _cnputc(char c, bool poll)
+ {
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++	extern void tb322fc_usb_putc(char c);
++	if (boot_progress_active()) { tb322fc_usb_putc(c); boot_progress_putc(c); return; }
++#else
+ 	if (boot_progress_active()) { boot_progress_putc(c); return; }
++#endif
+ 	bool in_debugger = (kernel_debugger_entry_count > 0);
+ 	const uint32_t idx = get_cons_ops_index();
+ 
+@@ -266,6 +271,9 @@ _cnputc(char c, bool poll)
+ 		_cnputc('\r', poll);
+ 	}
+ 
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++	tb322fc_usb_putc(c);
++#endif
+ 	cons_ops[idx].putc(c, poll);
+ 	if (console_mirror) {
+ 		cons_ops[idx == SERIAL_CONS_OPS ? VC_CONS_OPS : SERIAL_CONS_OPS].putc(c, poll);
+@@ -284,10 +292,23 @@ _cnputc(char c, bool poll)
+  *             waiting for an interrupt when the hardware device isn't ready
+  * @param size The number of characters to print to the console.
+  */
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++static void
++tb322fc_usb_capture_disabled(const char *text, int size)
++{
++	extern void tb322fc_usb_putc(char c);
++	if (text == NULL || size <= 0) { return; }
++	for (int i = 0; i < size; i++) { tb322fc_usb_putc(text[i]); }
++}
++#endif
++
+ static inline void
+ _cnputs(char *c, int size, bool poll)
+ {
+ 	if (disableConsoleOutput) {
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++		tb322fc_usb_capture_disabled(c, size);
++#endif
+ 		return;
+ 	}
+ 
+diff --git a/osfmk/kdp/output_stages/out_shmem.c b/osfmk/kdp/output_stages/out_shmem.c
+index cc8b63f..03d967f 100644
+--- a/osfmk/kdp/output_stages/out_shmem.c
++++ b/osfmk/kdp/output_stages/out_shmem.c
+@@ -650,6 +650,10 @@ shmem_unmark_as_busy(void)
+ void
+ panic_spin_shmcon(void)
+ {
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++	extern void tb322fc_usb_panic(void);
++	tb322fc_usb_panic();
++#endif
+ 	if (!PE_i_can_has_debugger(NULL)) {
+ 		return;
+ 	}
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index c3b6ac2..d864eff 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1370,6 +1370,10 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+ void __attribute__((noinline, optnone))
+ panic_spin_forever(void)
+ {
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++	extern void tb322fc_usb_panic(void);
++	tb322fc_usb_panic();
++#endif
+ 	for (;;) {
+ #if defined(__arm__) || defined(__arm64__)
+ 		/* On arm32, which doesn't have a WFE timeout, this may not return.  But that should be OK on this path. */
+@@ -1390,6 +1394,10 @@ panic_stackshot_release_lock(void)
+ static void
+ kdp_machine_reboot_type(unsigned int type, uint64_t debugger_flags)
+ {
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++	extern void tb322fc_usb_panic(void);
++	tb322fc_usb_panic();
++#endif
+ 	if ((type == kPEPanicRestartCPU) && (debugger_flags & DEBUGGER_OPTION_SKIP_PANICEND_CALLOUTS)) {
+ 		PEHaltRestart(kPEPanicRestartCPUNoCallouts);
+ 	} else {
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+index 0125a33..85ac0d3 100644
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -758,6 +758,12 @@ kernel_bootstrap_thread(void)
+ 	kernel_bootstrap_thread_log("clock_service_create");
+ 	clock_service_create();
+ 	boot_progress_start();
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++	{
++		extern void tb322fc_usb_thread_start(void);
++		tb322fc_usb_thread_start();
++	}
++#endif
+ 
+ 	/*
+ 	 *	Create the device service.
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+index fd449f7..3c11291 100644
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -555,6 +555,12 @@ PE_init_platform(boolean_t vm_initialized, void *args)
+ void
+ PE_create_console(void)
+ {
++	int gop_console = 0;
++	if (PE_parse_boot_argn("tb322fc-gop-console", &gop_console, sizeof(gop_console)) && gop_console) {
++		PE_state.video.v_baseAddr |= 1;
++		PE_initialize_console(&PE_state.video, kPETextMode);
++		return;
++	}
+ 	/*
+ 	 * Check the head of VRAM for a panic log saved on last panic.
+ 	 * Do this before the VRAM is trashed.
+@@ -737,8 +743,7 @@ PE_update_panicheader_nestedpanic()
+ 	 * if the panic header pointer is bogus (e.g. someone stomped on it) then bail.
+ 	 */
+ 	if (!panic_info) {
+-		/* if this happens in development then blow up bigly */
+-		assert(panic_info);
++		/* TB322FC has no Apple iBoot panic VRAM; avoid nested panic so CDC panic drain runs. */
+ 		return;
+ 	}
+ 
+diff --git a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
+index fea9411..16c59dd 100644
+--- a/pexpert/arm/pe_kprintf.c
++++ b/pexpert/arm/pe_kprintf.c
+@@ -162,6 +162,10 @@ kprintf(const char *fmt, ...)
+ static void
+ serial_putc_crlf(char c)
+ {
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++	extern void tb322fc_usb_putc(char c);
++	tb322fc_usb_putc(c);
++#endif
+ 	if (c == '\n') {
+ 		uart_putc('\r');
+ 	}
+@@ -177,6 +181,10 @@ serial_putc_options(char c, bool poll)
+ void
+ serial_putc(char c)
+ {
++#if defined(XNU_TB322FC_USB_CDC) && XNU_TB322FC_USB_CDC
++	extern void tb322fc_usb_putc(char c);
++	tb322fc_usb_putc(c);
++#endif
+ 	uart_putc(c);
+ }
+ 

@@ -1,0 +1,85 @@
+Subject: [PATCH] tb322fc: hook SourceStorage, Macos27Services, and watchdogd critical-exit policy
+
+Wires SourceStorage and Macos27Services in bsd_init, BootWatchdogPolicy in kern_exec,
+gates native_owner_root_authenticated_open, and suppresses watchdogd panic when disable-watchdogd=1.
+
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 5bc65a1..a8ad894 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -794,6 +794,14 @@ bsd_init(void)
+ 	/* Initialize the file systems. */
+ 	bsd_init_kprintf("calling vfsinit\n");
+ 	vfsinit();
++#if defined(XNU_TB322FC_SOURCE_STORAGE) && XNU_TB322FC_SOURCE_STORAGE
++	extern void native_source_storage_start(void);
++	native_source_storage_start();
++#endif
++#if defined(XNU_TB322FC_MACOS27_SERVICES) && XNU_TB322FC_MACOS27_SERVICES
++	extern void native_tb322fc_services_start(void);
++	native_tb322fc_services_start();
++#endif
+ #if DEVELOPMENT || DEBUG
+ 	native_apfs_load_probe();
+ 	native_mobile_graphics_load_probe();
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 0abcbde..0870a13 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -9751,6 +9751,10 @@ native_owner_macos_data_prepare(proc_t p, user_addr_t scratch)
+ 	if (!error) native_owner_macos_addon_sbin(p, scratch);
+ 	if (!error) native_owner_macos_boot_shims(p, scratch);
+ 	if (!error) native_gpu_addon_release();
++#if defined(XNU_TB322FC_MACOS27_SERVICES) && XNU_TB322FC_MACOS27_SERVICES
++	extern int native_boot_watchdog_policy_apply(proc_t, user_addr_t);
++	if (!error) (void)native_boot_watchdog_policy_apply(p, scratch);
++#endif
+ done:
+ 	if (data_root) vnode_put(data_root);
+ 	native_owner_data_status = error;
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index 36e3594..b4449ad 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -1852,6 +1852,19 @@ proc_should_trigger_panic(proc_t p, int rv)
+ 		return true;
+ 	}
+ 
++#if defined(XNU_TB322FC_MACOS27_SERVICES) && XNU_TB322FC_MACOS27_SERVICES
++	{
++		static int disable_watchdogd = -1;
++		if (disable_watchdogd < 0) {
++			unsigned int enabled = 0;
++			disable_watchdogd = (PE_parse_boot_argn("disable-watchdogd", &enabled, sizeof(enabled)) && enabled == 1u) ? 1 : 0;
++		}
++		if (disable_watchdogd == 1 && strcmp(p->p_name, "watchdogd") == 0) {
++			printf("TB322FC boot-policy: watchdogd critical exit suppressed (rv=0x%x)\n", rv);
++			return false;
++		}
++	}
++#endif
+ 	if (panic_on_crash_disabled) {
+ 		printf("panic-on-crash disabled via boot-arg\n");
+ 		return false;
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index 79947ec..2139c84 100644
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -5390,7 +5390,7 @@ openat_dprotected_internal(vfs_context_t ctx, user_addr_t path, int flags, int m
+ 	return error;
+ }
+ 
+-#if XNU_TARGET_OS_OSX   /* owner root globals: bsd_init (XNU_OWNER_ROOT_TRUST is passed to bsd_init.o only) */
++#if XNU_TARGET_OS_OSX && defined(XNU_TB322FC_OWNER_AUTH_OPEN) && XNU_TB322FC_OWNER_AUTH_OPEN
+ /*
+  * An authenticated open (openat_authenticated_np, kernelmanagerd realizing a driver extension, among others) asks the file system to
+  * prove the file comes from a sealed volume (FSIOC_AUTH_FS); APFS answers EAUTH for the owner-verified root, which has no Apple seal.
+@@ -5445,7 +5445,7 @@ openat_dprotected_np(__unused proc_t p, struct openat_dprotected_np_args *uap, i
+ 
+ 	int error = openat_dprotected_internal(vfs_context_current(), uap->path, uap->flags, uap->mode,
+ 	    uap->class, uap->dpflags, uap->fd, uap->authfd, UIO_USERSPACE, retval);
+-#if XNU_TARGET_OS_OSX   /* owner root globals: bsd_init (XNU_OWNER_ROOT_TRUST is passed to bsd_init.o only) */
++#if XNU_TARGET_OS_OSX && defined(XNU_TB322FC_OWNER_AUTH_OPEN) && XNU_TB322FC_OWNER_AUTH_OPEN
+ 	if (error == EAUTH && (uap->dpflags & O_DP_AUTHENTICATE)) {
+ 		error = native_owner_root_authenticated_open(uap, retval);
+ 	}

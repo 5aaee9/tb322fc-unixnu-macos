@@ -1,0 +1,11 @@
+0001-tb322fc-bootstrap-tables-16g.patch
+0002-tb322fc-oryon-mpidr-aff2.patch
+0003-tb322fc-oryon-wfi-and-ttbr-clean.patch
+0004-tb322fc-19m2-rtclock-microtime.patch
+0005-tb322fc-kernel-stack-alignment.patch
+0006-tb322fc-prelink-overlap-no-hint.patch
+0007-tb322fc-lockdown-mode-state-public.patch
+0008-tb322fc-macos-desiredvnodes.patch
+0009-tb322fc-early-gop-and-usb-console.patch
+0010-tb322fc-source-storage-and-services-hooks.patch
+0011-tb322fc-scanout-writecombine.patch

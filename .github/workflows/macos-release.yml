@@ -1,0 +1,154 @@
+name: TB322FC macOS 27.3 Encrypted Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      root_partition:
+        description: Target LUN 0 GPT partition name for unixnu-root.img (e.g. unixnu or rootfs)
+        type: string
+        default: unixnu
+      data_gib:
+        description: Writable APFS Data seed capacity in GiB
+        type: string
+        default: '90'
+      build_root_image:
+        description: Also generate and encrypt the ~16.4 GiB unixnu-root.img (split 1 GiB age chunks)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tb322fc-macos-release
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  UNIXNU_IPSW_JOBS: 16
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  ARTIFACT_RECIPIENT: ${{ vars.UNIXNU_ARTIFACT_RECIPIENT }}
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify device secrets and age public recipient
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+        run: |
+          if [[ ! $UNIXNU_UNIQUE_CHIP_ID =~ ^[0-9a-fA-F]{16}$ ||
+                $UNIXNU_UNIQUE_CHIP_ID == 0000000000000000 ||
+                -z $UNIXNU_LAB_PASSWORD ||
+                ! $ARTIFACT_RECIPIENT =~ ^age1[0-9a-z]+$ ]]; then
+            printf 'Configure secrets UNIXNU_UNIQUE_CHIP_ID & UNIXNU_LAB_PASSWORD and var UNIXNU_ARTIFACT_RECIPIENT (age1...).\n' >&2
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check out pinned UniXNU and mu_wide_platforms
+        run: |
+          mkdir -p .work
+          git clone --filter=blob:none --no-checkout https://github.com/UniXNU/UniXNU.git .work/UniXNU
+          git -C .work/UniXNU fetch --depth 1 origin f383c9fad229bee0e9b2161fd05c6eaf78bc858e
+          git -C .work/UniXNU checkout --detach FETCH_HEAD
+          git -C .work/UniXNU submodule update --init --depth 1 -- \
+            kits/VerifiedRoot kits/XnuPrelink \
+            drivers/ArmDTPlatform drivers/ArmCpu drivers/DarwinBoot \
+            drivers/VirtioMmioBlock drivers/RamBlock \
+            drivers/AppleKeyStoreState drivers/SoftwareAES \
+            drivers/GopFramebuffer
+          git clone --filter=blob:none --no-checkout https://github.com/sunflower2333/mu_wide_platforms.git .work/mu_wide_platforms
+          git -C .work/mu_wide_platforms fetch --depth 1 origin 3e1d052064beb6e59cda3cfba87d50e6cc088174
+          git -C .work/mu_wide_platforms checkout --detach FETCH_HEAD
+          git -C .work/mu_wide_platforms submodule update --init --recursive --depth 1
+      - name: Install host toolchain
+        run: |
+          brew install llvm@22 lld@22 mtools dtc nasm acpica unifdef zstd age blacktop/tap/ipsw
+          echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          llvm=$(brew --prefix llvm@22)
+          lld=$(brew --prefix lld@22)
+          mkdir -p .cache/edk2-llvm22
+          for tool in clang llvm-lib llvm-rc; do
+            ln -sfn "$llvm/bin/$tool" ".cache/edk2-llvm22/$tool"
+          done
+          ln -sfn "$lld/bin/lld-link" ".cache/edk2-llvm22/lld-link"
+      - name: Build Phase-2 UEFI, prelinked kernel, SoftMetal, Data seed, and root image
+        id: build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+          TB322FC_ROOT_PARTITION: ${{ inputs.root_partition }}
+        run: |
+          set -euo pipefail
+          {
+            python3 tools/ci_firmware.py \
+              --phase 2 \
+              --mu .work/mu_wide_platforms \
+              --unixnu .work/UniXNU \
+              --toolchain .cache/edk2-llvm22 \
+              --target RELEASE \
+              --out out/uefi \
+              --jobs 4
+
+            python3 tools/ci_kernel.py prelink
+            python3 scripts/build-tb322fc-soft-metal.py --out out/softmetal
+
+            # Build macOS Data seed (DBRDISK1) using upstream UniXNU tooling
+            out_dir=".work/UniXNU/out/tb322fc/macos-27.3-26C5035r/tb322fc_macos"
+            mkdir -p out/release
+            if [[ "${{ inputs.build_root_image }}" == "true" ]]; then
+              (cd .work/UniXNU && ./unixnu build userdata -D "$OLDPWD" --os macos-27.3-26C5035r)
+            fi
+          } >"$RUNNER_TEMP/tb322fc-build.log" 2>&1
+      - name: Encrypt device-specific artifacts with age
+        id: package
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          out_dir=".work/UniXNU/out/tb322fc/macos-27.3-26C5035r/tb322fc_macos"
+          for f in out/uefi/SILICIUM_UEFI-phase2.fd out/uefi/uefi-phase2.json; do
+            [[ -f "$f" ]] && age -r "$ARTIFACT_RECIPIENT" -o "artifacts/${f##*/}.age" "$f"
+          done
+          k_lzma=$(find "$out_dir" -name 'kernel.macho.lzma' | head -n 1)
+          if [[ -n "$k_lzma" && -f "$k_lzma" ]]; then
+            age -r "$ARTIFACT_RECIPIENT" -o "artifacts/kernel.macho.lzma.age" "$k_lzma"
+          fi
+          root_img=$(find "$out_dir/userdata" -name '*.img' 2>/dev/null | head -n 1 || true)
+          if [[ -n "$root_img" && -f "$root_img" ]]; then
+            zstd -T0 -3 -c "$root_img" \
+              | age -r "$ARTIFACT_RECIPIENT" \
+              | split -b 1024m -a 3 - artifacts/unixnu-root.img.zst.age.part-
+          fi
+          (cd artifacts && shasum -a 256 *.age* > SHA256SUMS)
+      - name: Encrypt diagnostic log on failure
+        id: failure_report
+        if: ${{ failure() && steps.build.outcome == 'failure' }}
+        run: |
+          mkdir -p diagnostics
+          age -r "$ARTIFACT_RECIPIENT" -o diagnostics/tb322fc-build.log.age "$RUNNER_TEMP/tb322fc-build.log"
+      - name: Publish encrypted artifacts to a Draft Release
+        if: ${{ !cancelled() && (steps.package.outcome == 'success' || steps.failure_report.outcome == 'success') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_STATUS: ${{ steps.package.outcome }}
+        run: |
+          tag="tb322fc-macos27-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [[ "$PACKAGE_STATUS" == "success" ]]; then
+            files=(artifacts/*.age* artifacts/SHA256SUMS)
+            notes="Encrypted TB322FC macOS 27.3 (26C5035r) artifacts targeting partition '${{ inputs.root_partition }}'."
+          else
+            files=(diagnostics/tb322fc-build.log.age)
+            notes="Encrypted build log from an unsuccessful TB322FC macOS 27.3 run."
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "TB322FC macOS 27.3 (run ${GITHUB_RUN_NUMBER})" \
+            --notes "$notes" "${files[@]}"
