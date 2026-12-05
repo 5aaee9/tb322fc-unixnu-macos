@@ -84,12 +84,10 @@ def apply_a830_turnip_hunks(mesa: Path) -> None:
         + "      dev->physical_device->va_start = dw.info.va_start;\n"
         + "      dev->physical_device->va_size = dw.info.va_size;\n"
         + "   }\n"
-        + "   dev->va_start = dev->physical_device->va_start;\n"
-        + "   dev->va_size = dev->physical_device->va_size;\n"
     )
     if dev_win_anchor not in knl_text:
         raise SystemExit("tu_knl_darwin.cc: missing darwin_device_init anchor")
-    if "dev->va_start = dev->physical_device->va_start;" not in knl_text:
+    if "dev->physical_device->va_start = dw.info.va_start;" not in knl_text:
         knl_text = knl_text.replace(dev_win_anchor, dev_win_add, 1)
 
     submit_anchor = (
