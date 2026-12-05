@@ -1367,15 +1367,17 @@ extern "C" IOReturn native_legacy_relbufinfo_notify_dispatch(void *display, uint
     return kIOReturnSuccess;
 }
 
-#if !defined(XNU_TB322FC_A750) || !XNU_TB322FC_A750
-extern "C" __attribute__((weak)) bool native_adreno_fences(uint32_t *submitted, uint32_t *retired)
+#if (!defined(XNU_TB322FC_A750) || !XNU_TB322FC_A750) && (!defined(XNU_TB322FC_A830) || !XNU_TB322FC_A830)
+extern "C" bool native_adreno_fences(uint32_t *submitted, uint32_t *retired)
 {
     (void)submitted;
     (void)retired;
     return false;
 }
+#endif
 
-extern "C" __attribute__((weak)) bool native_adreno_fences_detail(uint32_t *a, uint32_t *b, uint32_t *c)
+#if !defined(XNU_TB322FC_A750) || !XNU_TB322FC_A750
+extern "C" bool native_adreno_fences_detail(uint32_t *a, uint32_t *b, uint32_t *c)
 {
     (void)a;
     (void)b;
@@ -1383,7 +1385,7 @@ extern "C" __attribute__((weak)) bool native_adreno_fences_detail(uint32_t *a, u
     return false;
 }
 
-extern "C" __attribute__((weak)) bool native_adreno_surface_fence(uint64_t first_pa, uint64_t mid_pa, uint64_t last_pa, void *info)
+extern "C" bool native_adreno_surface_fence(uint64_t first_pa, uint64_t mid_pa, uint64_t last_pa, void *info)
 {
     (void)first_pa;
     (void)mid_pa;
@@ -1392,14 +1394,14 @@ extern "C" __attribute__((weak)) bool native_adreno_surface_fence(uint64_t first
     return false;
 }
 
-extern "C" __attribute__((weak)) void native_adreno_register_display_wake(void (*cb)(void *ctx), void *ctx)
+extern "C" void native_adreno_register_display_wake(void (*cb)(void *ctx), void *ctx)
 {
     (void)cb;
     (void)ctx;
 }
 
-extern "C" __attribute__((weak)) void native_adreno_arm_display_watch(uint32_t r0Target, uint32_t r1Target,
-                                                                      uint32_t globalTarget, bool useSurface)
+extern "C" void native_adreno_arm_display_watch(uint32_t r0Target, uint32_t r1Target,
+                                                uint32_t globalTarget, bool useSurface)
 {
     (void)r0Target;
     (void)r1Target;
@@ -1407,11 +1409,11 @@ extern "C" __attribute__((weak)) void native_adreno_arm_display_watch(uint32_t r
     (void)useSurface;
 }
 
-extern "C" __attribute__((weak)) void native_adreno_disarm_display_watch(void)
+extern "C" void native_adreno_disarm_display_watch(void)
 {
 }
 
-extern "C" __attribute__((weak)) int native_gpu_trace_enabled(void)
+extern "C" int native_gpu_trace_enabled(void)
 {
     return 0;
 }

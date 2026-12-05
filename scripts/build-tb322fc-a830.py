@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -76,6 +77,72 @@ PLATFORM = [
     "platform/sm8750/Sm8750Llcc.c",
     "platform/sm8750/Sm8750Tsens.c",
 ]
+
+
+def coalesce_weak_for_fixup_chains(objects: list[Path]) -> None:
+    """Coalesce duplicate weak symbols across libTb322fcA830.a and clear N_WEAK_DEF
+    on kept extern "C" defaults so arm64e ld64 -fixup_chains emits zero chained-fixup imports."""
+    N_STAB, N_PEXT, N_TYPE, N_EXT, N_SECT, N_WEAK_DEF = 0xE0, 0x10, 0x0E, 0x01, 0x0E, 0x0080
+
+    datas = [bytearray(p.read_bytes()) for p in objects]
+    defs: dict[str, list[tuple[int, int, int, bool, bool]]] = {}
+
+    for idx, data in enumerate(datas):
+        magic, _, _, kind, ncmds = struct.unpack_from("<5I", data, 0)
+        if magic != 0xFEEDFACF or kind != 1:
+            continue
+        off = 32
+        symtab = None
+        for _ in range(ncmds):
+            cmd, size = struct.unpack_from("<II", data, off)
+            if cmd == 2:
+                symtab = struct.unpack_from("<4I", data, off + 8)
+                break
+            off += size
+        if not symtab:
+            continue
+        symoff, nsyms, stroff, strsize = symtab
+        strings = bytes(data[stroff : stroff + strsize])
+        for s in range(nsyms):
+            at = symoff + 16 * s
+            strx, n_type, _, n_desc, _ = struct.unpack_from("<IBBHQ", data, at)
+            if (n_type & N_STAB) or not (n_type & N_EXT) or (n_type & N_TYPE) != N_SECT:
+                continue
+            name = strings[strx : strings.index(b"\0", strx)].decode("utf-8", errors="ignore")
+            defs.setdefault(name, []).append((idx, at, n_desc, bool(n_desc & N_WEAK_DEF), bool(n_type & N_PEXT)))
+
+    modified: set[int] = set()
+    coalesced = 0
+    strengthened = 0
+
+    for name, entries in defs.items():
+        strong = [e for e in entries if not e[3]]
+        if len(strong) > 1:
+            names = ", ".join(objects[e[0]].name for e in strong)
+            raise SystemExit(f"tb322fc-a830: duplicate strong symbol {name} in {names}")
+        keep = strong[0] if strong else entries[0]
+
+        # Drop duplicate copies (turn into undefined external reference)
+        if len(entries) > 1:
+            for idx, at, _, _, _ in entries:
+                if (idx, at) == (keep[0], keep[1]):
+                    continue
+                strx = struct.unpack_from("<I", datas[idx], at)[0]
+                struct.pack_into("<IBBHQ", datas[idx], at, strx, N_EXT, 0, 0, 0)
+                modified.add(idx)
+            coalesced += 1
+
+        # Clear N_WEAK_DEF on kept non-private extern "C" weak defaults (e.g. armcpu_spi_attach
+        # referenced from const A830IrqPlatform kArmCpu in __DATA) so ld64 doesn't emit weak imports.
+        k_idx, k_at, k_desc, k_weak, k_pext = keep
+        if k_weak and not k_pext and not name.startswith("__Z"):
+            struct.pack_into("<H", datas[k_idx], k_at + 6, k_desc & ~N_WEAK_DEF)
+            modified.add(k_idx)
+            strengthened += 1
+
+    for idx in modified:
+        objects[idx].write_bytes(bytes(datas[idx]))
+    print(f"tb322fc-a830: coalesced {coalesced} weak symbol groups, strengthened {strengthened} C weak defaults")
 
 
 def stage_firmware(device: Path, output: Path) -> Path | None:
@@ -220,6 +287,7 @@ def main() -> None:
                 obj = late
             objects.append(obj)
 
+    coalesce_weak_for_fixup_chains(objects)
     pack_archive_and_invalidate(tree, output / "libTb322fcA830.a", objects, "a830")
 
 

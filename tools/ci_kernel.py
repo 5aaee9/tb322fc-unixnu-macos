@@ -9,6 +9,7 @@ import json
 import lzma
 import os
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 
@@ -75,7 +76,27 @@ def build_native() -> Path:
     )
     if not kernel.is_file():
         raise SystemExit(f"Native kernel missing: {kernel}")
-    print(f"Native kernel built: {kernel} ({kernel.stat().st_size} bytes, sha256={sha256_file(kernel)[:16]}...)")
+    raw = kernel.read_bytes()
+    ncmds = struct.unpack_from("<I", raw, 16)[0]
+    off = 32
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from("<II", raw, off)
+        if cmd == 0x80000034:  # LC_DYLD_CHAINED_FIXUPS
+            dataoff, _ = struct.unpack_from("<II", raw, off + 8)
+            _, _, imports_off, syms_off, imports_cnt, imports_fmt, _ = struct.unpack_from("<7I", raw, dataoff)
+            if imports_cnt:
+                names = []
+                for idx in range(min(imports_cnt, 32)):
+                    if imports_fmt == 1:
+                        (word,) = struct.unpack_from("<I", raw, dataoff + imports_off + idx * 4)
+                        name_off = (word >> 9) & 0x7FFFFF
+                    else:
+                        name_off = 0
+                    s = raw[dataoff + syms_off + name_off :].split(b"\0", 1)[0].decode("utf-8", errors="ignore")
+                    names.append(s)
+                raise SystemExit(f"Native kernel has {imports_cnt} chained fixup imports: {names}")
+        off += size
+    print(f"Native kernel built: {kernel} ({len(raw)} bytes, 0 fixup imports, sha256={sha256_file(kernel)[:16]}...)")
     return kernel
 
 
