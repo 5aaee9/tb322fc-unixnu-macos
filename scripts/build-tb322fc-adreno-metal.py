@@ -218,14 +218,21 @@ def main() -> None:
     # 1. Build Mesa Turnip Vulkan ICD for macOS 27.3 arm64e (with A830 gpu_id + WC dsb sy barriers)
     run([sys.executable, str(WORK_UX / "scripts/build-turnip-darwin.py"), "--target", "macos27"], cwd=WORK_UX)
 
-    # 2. Build Rust metal2vulkan bridge + Objective-C++ NativeAdrenoMetal.bundle (4 KiB ad-hoc signed)
+    # 2. Build Rust metal2vulkan bridge + Objective-C++ NativeAdrenoMetal.bundle (4 KiB ad-hoc signed).
+    # Disable LLVM's AArch64 machine outliner on arm64e-apple-darwin so tail-call `br Xn` stays
+    # inside its enclosing function epilogue instead of being split into tiny `_OUTLINED_FUNCTION_*`
+    # stubs that rust-pac-rewrite.py rejects fail-closed.
+    plugin_env = dict(os.environ)
+    existing_rf = plugin_env.get("RUSTFLAGS", "").strip()
+    outliner_flag = "-C llvm-args=-enable-machine-outliner=never"
+    plugin_env["RUSTFLAGS"] = f"{existing_rf} {outliner_flag}".strip() if existing_rf else outliner_flag
     run([
         sys.executable,
         str(WORK_UX / "scripts/build-adreno-metal-plugin.py"),
         "--target", "macos27",
         "--no-replay",
         "--reuse-bridge",
-    ], cwd=WORK_UX)
+    ], cwd=WORK_UX, env=plugin_env)
 
     src_bundle = WORK_UX / "build/adreno-metal-plugin-macos27/NativeAdrenoMetal.bundle"
     if not (src_bundle / "Contents/MacOS/NativeAdrenoMetal").is_file():

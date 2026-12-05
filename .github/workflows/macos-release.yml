@@ -179,7 +179,7 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/tb322fc-gpu-fw" "$RUNNER_TEMP/gpu-fw.key" "$RUNNER_TEMP/tb322fc-gpu-fw.tar.zst.age"
       - name: Save Turnip A830 and metal2vulkan bridge cache
-        if: success() && steps.restore-gpu-userspace.outputs.cache-hit != 'true'
+        if: always() && !cancelled() && steps.restore-gpu-userspace.outputs.cache-hit != 'true' && hashFiles('.work/UniXNU/build/mesa-tu-macos27/src/freedreno/vulkan/libvulkan_freedreno.dylib') != ''
         uses: actions/cache/save@v4
         with:
           path: |
