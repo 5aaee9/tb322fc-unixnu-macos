@@ -268,7 +268,11 @@ def apply_a830_turnip_hunks(mesa: Path) -> None:
     if "bool multi_plane =" not in fd6_text:
         for old, new in (
             (fd6_a1, fd6_r1),
-            ("\n   bool ubwc_enabled = fdl_ubwc_enabled(layout, args->base_miplevel);\n", ""),
+            (
+                "   enum a6xx_tile_mode tile_mode = (enum a6xx_tile_mode)fdl_tile_mode(layout, args->base_miplevel);\n\n"
+                "   bool ubwc_enabled = fdl_ubwc_enabled(layout, args->base_miplevel);\n",
+                "   enum a6xx_tile_mode tile_mode = (enum a6xx_tile_mode)fdl_tile_mode(layout, args->base_miplevel);\n",
+            ),
             (
                 "      view->descriptor[4] = base_addr;\n"
                 "      view->descriptor[5] = (base_addr >> 32) | A6XX_TEX_MEMOBJ_5_DEPTH(depth);\n",
