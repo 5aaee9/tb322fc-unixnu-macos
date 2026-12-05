@@ -50,8 +50,13 @@ bool NativeSoftAccelerator::start(IOService *provider)
     if (!provider || !IOService::start(provider)) {
         return false;
     }
+    setProperty("IOClass", "NativeSoftAccelerator");
+    setProperty("IOProviderClass", "IOResources");
+    setProperty("IOMatchCategory", "NativeSoftAccelerator");
+    setProperty("MetalPluginName", "NativeSoftMetal");
+    setProperty("MetalPluginClassName", "NativeSoftMetalDevice");
     registerService();
-    IOLog("TB322FC NativeSoftGpu: registered software Metal accelerator (MetalPluginName=NativeSoftMetal)\n");
+    IOLog("TB322FC NativeSoftGpu: registered software Metal accelerator (MetalPluginName=NativeSoftMetal, MetalPluginClassName=NativeSoftMetalDevice)\n");
     return true;
 }
 
@@ -69,17 +74,42 @@ IOReturn NativeSoftAccelerator::newUserClient(task_t, void *, UInt32 type, OSDic
     return kIOReturnUnsupported;
 }
 
+static void notePropertyRead(const char *key)
+{
+    if (!key || (strcmp(key, "MetalPluginName") != 0 && strcmp(key, "MetalPluginClassName") != 0)) {
+        return;
+    }
+    static uint32_t logged = 0;
+    if (__atomic_fetch_add(&logged, 1u, __ATOMIC_RELAXED) < 24u) {
+        char name[24] = {};
+        proc_selfname(name, sizeof(name));
+        IOLog("TB322FC NativeSoftGpu: %s reads %s\n", name, key);
+    }
+}
+
 OSObject *NativeSoftAccelerator::copyProperty(const OSSymbol *key) const
 {
-    return key ? IORegistryEntry::copyProperty(key) : nullptr;
+    if (!key) {
+        return nullptr;
+    }
+    notePropertyRead(key->getCStringNoCopy());
+    return IORegistryEntry::copyProperty(key);
 }
 
 OSObject *NativeSoftAccelerator::copyProperty(const OSString *key) const
 {
-    return key ? IORegistryEntry::copyProperty(key) : nullptr;
+    if (!key) {
+        return nullptr;
+    }
+    notePropertyRead(key->getCStringNoCopy());
+    return IORegistryEntry::copyProperty(key);
 }
 
 OSObject *NativeSoftAccelerator::copyProperty(const char *key) const
 {
-    return key ? IORegistryEntry::copyProperty(key) : nullptr;
+    if (!key) {
+        return nullptr;
+    }
+    notePropertyRead(key);
+    return IORegistryEntry::copyProperty(key);
 }

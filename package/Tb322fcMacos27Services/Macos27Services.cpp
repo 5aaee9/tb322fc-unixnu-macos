@@ -29,13 +29,88 @@ extern "C" volatile uint32_t native_aes_interface_status;
 
 namespace {
 uint32_t gServicesStarted = 0;
+uint32_t gSoftGpuRegistered = 0;
 const OSMetaClass *gAesParent = nullptr;
 const OSMetaClass *gAccelParent = nullptr;
+
+bool startSoftGpu(IOService *resources)
+{
+    unsigned softGpuOn = 0;
+    PE_parse_boot_argn("tb322fc-soft-gpu", &softGpuOn, sizeof(softGpuOn));
+    if (!softGpuOn || !tb322fc_soft_gpu_meta_init || !native_soft_gpu_allocate || !resources) {
+        return false;
+    }
+    if (__atomic_load_n(&gSoftGpuRegistered, __ATOMIC_ACQUIRE)) {
+        return true;
+    }
+    const OSSymbol *accName = OSSymbol::withCString("IOAccelerator");
+    const OSMetaClass *accMeta = accName ? OSMetaClass::getMetaClassWithName(accName) : nullptr;
+    OSReturn gfxLoad = kOSReturnSuccess;
+    if (!accMeta) {
+        gfxLoad = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGraphicsFamily");
+        accMeta = accName ? OSMetaClass::getMetaClassWithName(accName) : nullptr;
+    }
+    if (accName) {
+        accName->release();
+    }
+    printf("TB322FC Services: IOAccelerator load=%x meta=%p size=0x%x\n",
+           gfxLoad, accMeta, accMeta ? accMeta->getClassSize() : 0u);
+    if (!accMeta) {
+        return false;
+    }
+    gAccelParent = accMeta;
+    void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
+    if (!handle) {
+        printf("TB322FC Services: NativeSoftGpu preModLoad failed\n");
+        return false;
+    }
+    tb322fc_soft_gpu_meta_init();
+    OSReturn postRc = OSMetaClass::postModLoad(handle);
+    if (postRc != kOSReturnSuccess) {
+        printf("TB322FC Services: NativeSoftGpu postModLoad failed %x\n", postRc);
+        return false;
+    }
+    IOService *gpu = native_soft_gpu_allocate();
+    if (!gpu) {
+        printf("TB322FC Services: NativeSoftGpu alloc failed\n");
+        return false;
+    }
+    if (!gpu->init()) {
+        printf("TB322FC Services: NativeSoftGpu init failed\n");
+        gpu->release();
+        return false;
+    }
+    gpu->setProperty("IOClass", "NativeSoftAccelerator");
+    gpu->setProperty("IOProviderClass", "IOResources");
+    gpu->setProperty("IOMatchCategory", "NativeSoftAccelerator");
+    gpu->setProperty("MetalPluginName", "NativeSoftMetal");
+    gpu->setProperty("MetalPluginClassName", "NativeSoftMetalDevice");
+    const char *step = !gpu->attach(resources) ? "attach" :
+                       !gpu->start(resources) ? "start" : nullptr;
+    printf("TB322FC Services: NativeSoftGpu %s\n", step ? step : "started");
+    if (step) {
+        gpu->release();
+        return false;
+    }
+    __atomic_store_n(&gSoftGpuRegistered, 1u, __ATOMIC_RELEASE);
+    return true;
+}
 
 void gopDisplayStartThread(void *)
 {
     /* Wait briefly for bsd_init / root mount / IOKit matching before probing IOSurfaceRoot. */
     IOSleep(3000);
+    if (!__atomic_load_n(&gSoftGpuRegistered, __ATOMIC_ACQUIRE)) {
+        OSDictionary *matching = IOService::serviceMatching("IOResources");
+        IOService *resources = matching ? IOService::waitForMatchingService(matching, 5000000000ULL) : nullptr;
+        if (matching) {
+            matching->release();
+        }
+        if (resources) {
+            startSoftGpu(resources);
+            resources->release();
+        }
+    }
     if (native_tb322fc_gop_display_start) {
         native_tb322fc_gop_display_start();
     }
@@ -80,25 +155,6 @@ extern "C" void native_tb322fc_services_start(void)
         gAesParent = aesMeta;
     }
 
-    /* 2. Optionally load IOGraphicsFamily so IOAccelerator metaclass is live for NativeSoftGpu. */
-    unsigned softGpuOn = 0;
-    PE_parse_boot_argn("tb322fc-soft-gpu", &softGpuOn, sizeof(softGpuOn));
-    bool softGpuParentOk = false;
-    if (softGpuOn && tb322fc_soft_gpu_meta_init && native_soft_gpu_allocate) {
-        OSReturn gfxLoad = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGraphicsFamily");
-        const OSSymbol *accName = OSSymbol::withCString("IOAccelerator");
-        const OSMetaClass *accMeta = accName ? OSMetaClass::getMetaClassWithName(accName) : nullptr;
-        if (accName) {
-            accName->release();
-        }
-        printf("TB322FC Services: IOAccelerator load=%x meta=%p size=0x%x\n",
-               gfxLoad, accMeta, accMeta ? accMeta->getClassSize() : 0u);
-        if (accMeta != nullptr) {
-            gAccelParent = accMeta;
-            softGpuParentOk = true;
-        }
-    }
-
     void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
     if (!handle) {
         printf("TB322FC Services: preModLoad failed\n");
@@ -107,9 +163,6 @@ extern "C" void native_tb322fc_services_start(void)
     tb322fc_aks_meta_init();
     if (aesParentOk) {
         tb322fc_aes_meta_init();
-    }
-    if (softGpuParentOk) {
-        tb322fc_soft_gpu_meta_init();
     }
     OSReturn status = OSMetaClass::postModLoad(handle);
     if (status != kOSReturnSuccess) {
@@ -143,24 +196,7 @@ extern "C" void native_tb322fc_services_start(void)
         }
     }
 
-    if (softGpuParentOk) {
-        if (IOService *gpu = native_soft_gpu_allocate()) {
-            OSDictionary *props = OSDictionary::withCapacity(2);
-            if (props) {
-                OSString *plugin = OSString::withCStringNoCopy("NativeSoftMetal");
-                if (plugin) {
-                    props->setObject("MetalPluginName", plugin);
-                    plugin->release();
-                }
-            }
-            const char *step = !gpu->init(props) ? "init" : !gpu->attach(resources) ? "attach" :
-                               !gpu->start(resources) ? "start" : nullptr;
-            if (props) {
-                props->release();
-            }
-            printf("TB322FC Services: NativeSoftGpu %s\n", step ? step : "started");
-        }
-    }
+    (void)startSoftGpu(resources);
 
     if (tb322fc_ethernet_probe) {
         tb322fc_ethernet_probe();
