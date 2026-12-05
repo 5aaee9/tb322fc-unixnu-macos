@@ -536,7 +536,11 @@ extern "C" uint32_t native_legacy_surface_planes(OSObject *surface)
     return (uint32_t)surfaceField(surface, TB322FC_GOP_SURFACE_PLANES, TB322FC_GOP_SURFACE_PLANES_WIDTH);
 }
 
-extern "C" bool tb322fc_backlight_power(bool on) __attribute__((weak_import));
+extern "C" __attribute__((weak)) bool tb322fc_backlight_power(bool on)
+{
+    (void)on;
+    return false;
+}
 
 namespace {
 volatile uintptr_t gBootScanoutVa = 0;
@@ -581,9 +585,7 @@ extern "C" void native_legacy_power_transition(bool on)
     }
     lastState = next;
     printf("TB322FC GopDisplay: pm transition -> %s\n", on ? "ON" : "OFF");
-    if (&tb322fc_backlight_power) {
-        (void)tb322fc_backlight_power(on);
-    }
+    (void)tb322fc_backlight_power(on);
 }
 
 extern "C" void native_legacy_registration_observed(IOService *display)
@@ -1355,6 +1357,16 @@ extern "C" OSObject *native_legacy_ioav_color(uint32_t standardType, uint32_t de
 // switched off (run 46953618557), which is exactly the collision the guard
 // exists to prevent.  All four symbols now have one owner: the A750 archive
 // when XNU_TB322FC_A750 is set, this archive otherwise.
+extern "C" IOReturn native_legacy_relbufinfo_notify_dispatch(void *display, uint32_t swapID,
+                                                             uint64_t time1, uint64_t time2)
+{
+    (void)display;
+    (void)swapID;
+    (void)time1;
+    (void)time2;
+    return kIOReturnSuccess;
+}
+
 #if !defined(XNU_TB322FC_A750) || !XNU_TB322FC_A750
 extern "C" bool native_adreno_fences(uint32_t *submitted, uint32_t *retired)
 {
@@ -1369,6 +1381,34 @@ extern "C" bool native_adreno_fences_detail(uint32_t *a, uint32_t *b, uint32_t *
     (void)b;
     (void)c;
     return false;
+}
+
+extern "C" bool native_adreno_surface_fence(uint64_t first_pa, uint64_t mid_pa, uint64_t last_pa, void *info)
+{
+    (void)first_pa;
+    (void)mid_pa;
+    (void)last_pa;
+    (void)info;
+    return false;
+}
+
+extern "C" void native_adreno_register_display_wake(void (*cb)(void *ctx), void *ctx)
+{
+    (void)cb;
+    (void)ctx;
+}
+
+extern "C" void native_adreno_arm_display_watch(uint32_t r0Target, uint32_t r1Target,
+                                                uint32_t globalTarget, bool useSurface)
+{
+    (void)r0Target;
+    (void)r1Target;
+    (void)globalTarget;
+    (void)useSurface;
+}
+
+extern "C" void native_adreno_disarm_display_watch(void)
+{
 }
 
 extern "C" int native_gpu_trace_enabled(void)

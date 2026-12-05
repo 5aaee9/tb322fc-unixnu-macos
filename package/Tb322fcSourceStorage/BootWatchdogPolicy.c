@@ -487,3 +487,18 @@ tb322fc_shell_stat(const char *path)
            (unsigned)va.va_fsid, (unsigned long long)va.va_fileid);
     return 0;
 }
+
+/* Exit trace hook invoked by macos-droidvm-k27-parity.patch on arm64e.kernel. */
+void
+native_exit_trace(int pid, const char *name, int status)
+{
+    if (!name) {
+        return;
+    }
+    if (status != 0 ||
+        strcmp(name, "WindowServer") == 0 ||
+        strcmp(name, "loginwindow") == 0 ||
+        strcmp(name, "launchd") == 0) {
+        printf("TB322FC EXIT: pid=%d proc=%s status=0x%x\n", pid, name, (unsigned)status);
+    }
+}

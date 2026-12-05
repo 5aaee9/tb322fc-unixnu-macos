@@ -42,7 +42,7 @@ jobs:
           python-version: '3.13'
       - name: Install host build tools
         run: |
-          brew install llvm lld mtools dtc unifdef
+          brew install llvm lld mtools dtc unifdef age
           echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
           {
             echo "CI_XCODE_VERSION=$(xcodebuild -version | tr '\n' ' ' | sed 's/  */ /g')"
@@ -106,12 +106,27 @@ jobs:
         with:
           path: .work/UniXNU/out/feeds
           key: ${{ steps.cache-key.outputs.feeds-key }}
-      - name: Upload Stage-1/2 kernel & SoftMetal outputs
+      - name: Prepare clean-room upload bundle (encrypt prelinked kernel when age recipient is set)
+        env:
+          ARTIFACT_RECIPIENT: ${{ vars.UNIXNU_ARTIFACT_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/upload/archives
+          cp .work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/build/tb322fc-*/lib*.a out/upload/archives/
+          cp -R out/softmetal/NativeSoftMetal.bundle out/upload/
+          k_lzma=$(find .work/UniXNU/out/tb322fc -name 'kernel.macho.lzma' | head -n 1 || true)
+          if [[ -n "$k_lzma" && -f "$k_lzma" ]]; then
+            shasum -a 256 "$k_lzma" | awk '{print "{\"kernel_lzma_sha256\": \"" $1 "\"}"}' > out/upload/prelink-report.json
+            if [[ "$ARTIFACT_RECIPIENT" =~ ^age1[0-9a-z]+$ ]]; then
+              age -r "$ARTIFACT_RECIPIENT" -o out/upload/kernel.macho.lzma.age "$k_lzma"
+              echo "Encrypted kernel.macho.lzma -> kernel.macho.lzma.age"
+            else
+              echo "UNIXNU_ARTIFACT_RECIPIENT not set: skipping Apple-derived kernel upload (clean-room policy)."
+            fi
+          fi
+      - name: Upload Stage-1/2 open-source & encrypted outputs
         uses: actions/upload-artifact@v4
         with:
           name: tb322fc-macos27-${{ inputs.stage }}-${{ github.run_id }}
-          path: |
-            .work/UniXNU/out/tb322fc/*/tb322fc_macos/**/kernel.macho.lzma
-            .work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/build/tb322fc-*/lib*.a
-            out/softmetal/NativeSoftMetal.bundle
+          path: out/upload/
           retention-days: 14
