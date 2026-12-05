@@ -135,6 +135,10 @@ kernel_args = [
   "gpu-bundle-system=1",
   "vsync=60",
   "vsync-fixed=1",
+  "ml-timeout-sched-preemption=0",
+  "sched_preemption_disable_debug_mode=0",
+  "ml-timeout-interrupt-masked=0",
+  "interrupt-masked-debug-mode=0",
 ]
 
 [adt.chosen.u32]
