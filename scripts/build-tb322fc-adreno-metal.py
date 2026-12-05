@@ -9,6 +9,7 @@ with the SM8750P Adreno 830 Turnip patch (chip_id 0x44050001 -> gpu_id 830 and A
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -434,14 +435,14 @@ def ensure_mesa_source(ux: Path) -> None:
     mesa_dir = ux / ".cache/mesa-work"
     a830_patch = ux / A830_PATCH_REL
 
-    # If restored from cache at the exact commit with the current A830 patch intact, keep mtimes for ninja!
-    a830_text = a830_patch.read_text() if a830_patch.is_file() else ""
+    # If restored from cache at the exact commit AND exact build-tb322fc-adreno-metal.py hash, keep mtimes for ninja!
+    script_sha = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    stamp_file = ux / ".cache/tb322fc-a830-mesa.sha256"
     if (
         (mesa_dir / ".git").exists()
-        and "tu_sysmem_feedback_flush" in a830_text
-        and "tex_line_offset * 8" in a830_text
-        and "dev->va_start = dev->physical_device->va_start;" in a830_text
-        and "bool multi_plane =" in a830_text
+        and a830_patch.is_file()
+        and stamp_file.is_file()
+        and stamp_file.read_text().strip() == script_sha
     ):
         head = subprocess.check_output(["git", "-C", str(mesa_dir), "rev-parse", "HEAD"], text=True).strip()
         if head == commit:
@@ -523,6 +524,7 @@ def ensure_mesa_source(ux: Path) -> None:
     if A830_PATCH_REL not in pins["patches"]:
         pins["patches"] = [*upstream_patches, A830_PATCH_REL]
         pins_path.write_text(json.dumps(pins, indent=2) + "\n")
+    stamp_file.write_text(script_sha + "\n")
     print(f"Mesa Turnip A830 source prepared at {mesa_dir} ({len(pins['patches'])} recorded patches)")
 
 
