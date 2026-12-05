@@ -1377,6 +1377,26 @@ extern "C" bool native_adreno_fences(uint32_t *submitted, uint32_t *retired)
 #endif
 
 #if !defined(XNU_TB322FC_A750) || !XNU_TB322FC_A750
+#if defined(XNU_TB322FC_A830) && XNU_TB322FC_A830
+extern "C" bool native_adreno_fences(uint32_t *submitted, uint32_t *retired);
+extern "C" bool native_adreno_fences_detail(uint32_t *submitted, uint32_t *retired, uint32_t *detail)
+{
+    if (!native_adreno_fences(submitted, retired)) {
+        if (detail) {
+            detail[0] = 0;
+            detail[1] = 0;
+            detail[2] = 0;
+        }
+        return false;
+    }
+    if (detail) {
+        detail[0] = retired ? *retired : 0;
+        detail[1] = retired ? *retired : 0;
+        detail[2] = 1;
+    }
+    return true;
+}
+#else
 extern "C" bool native_adreno_fences_detail(uint32_t *a, uint32_t *b, uint32_t *c)
 {
     (void)a;
@@ -1384,6 +1404,7 @@ extern "C" bool native_adreno_fences_detail(uint32_t *a, uint32_t *b, uint32_t *
     (void)c;
     return false;
 }
+#endif
 
 extern "C" bool native_adreno_surface_fence(uint64_t first_pa, uint64_t mid_pa, uint64_t last_pa, void *info)
 {

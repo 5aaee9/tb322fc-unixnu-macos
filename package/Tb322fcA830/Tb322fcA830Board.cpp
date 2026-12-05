@@ -34,6 +34,7 @@ uint32_t gTraceEnabled = 0;
 uint32_t gHangMs = 0;
 uint32_t gEventLogged = 0;
 char gLastRow0[Adreno830StatusRowBytes] = {};
+char gLastRow3[Adreno830StatusRowBytes] = {};
 
 static_assert(TB322FC_GPU_IRQ_SMMU_CB_COUNT == 4 &&
                   TB322FC_GPU_DDR_KBPS_COUNT <= 255 &&
@@ -260,10 +261,13 @@ extern "C" void boot_progress_gpu_rows(const char (*rows)[Adreno830StatusRowByte
     if (!rows || !count) {
         return;
     }
-    if (strncmp(gLastRow0, rows[0], sizeof(gLastRow0)) == 0) {
+    const char *row3 = (count > 3) ? rows[3] : "";
+    if (strncmp(gLastRow0, rows[0], sizeof(gLastRow0)) == 0 &&
+        strncmp(gLastRow3, row3, sizeof(gLastRow3)) == 0) {
         return;
     }
     strlcpy(gLastRow0, rows[0], sizeof(gLastRow0));
+    strlcpy(gLastRow3, row3, sizeof(gLastRow3));
     printf("TB322FC A830: %s\n", rows[0]);
     if (count > 1 && (containsTag(rows[0], "FAIL") || containsTag(rows[0], "RUN"))) {
         for (unsigned i = 1; i < count && i < 4; ++i) {
