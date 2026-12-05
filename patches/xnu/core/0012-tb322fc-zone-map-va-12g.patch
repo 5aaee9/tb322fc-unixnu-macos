@@ -1,0 +1,20 @@
+Subject: [PATCH] tb322fc: lower 4 KiB ZONE_MAP_VA_SIZE from 16 GiB to 12 GiB for 13 GiB DRAM window
+
+On 16 GB SM8750P TB322FC units booting a 13 GiB (0x33fe00000) window on the
+4 KiB kernel layout, 16 GiB ZONE_MAP_VA_SIZE leaves kmem_range_init() short
+by ~2.74 GiB (underflowing kmem_data_shared_range). Setting ZONE_MAP_VA_SIZE
+to 12 GiB (matching UniXNU-xiaomipad8pro) frees +4 GiB of kernel VA while
+keeping ZONE_MAP_MAX at 8 GiB.
+
+diff --git a/osfmk/kern/zalloc.c b/osfmk/kern/zalloc.c
+--- a/osfmk/kern/zalloc.c
++++ b/osfmk/kern/zalloc.c
+@@ -174,7 +174,7 @@
+ #if defined(__arm64__) && !defined(ARM_LARGE_MEMORY) && XNU_TARGET_OS_OSX
+ /* The small address layout also holds the compressor and shared I/O heaps.
+  * Keep their VA available without changing the zone wired-memory limit. */
+-#define ZONE_MAP_VA_SIZE        (16ULL << 30)
++#define ZONE_MAP_VA_SIZE        (12ULL << 30)
+ #else
+ #define ZONE_MAP_VA_SIZE        (24ULL << 30)
+ #endif

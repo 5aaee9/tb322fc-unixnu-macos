@@ -31,6 +31,16 @@ namespace {
 uint32_t gServicesStarted = 0;
 const OSMetaClass *gAesParent = nullptr;
 const OSMetaClass *gAccelParent = nullptr;
+
+void gopDisplayStartThread(void *)
+{
+    /* Wait briefly for bsd_init / root mount / IOKit matching before probing IOSurfaceRoot. */
+    IOSleep(3000);
+    if (native_tb322fc_gop_display_start) {
+        native_tb322fc_gop_display_start();
+    }
+    IOExitThread();
+}
 }
 
 extern "C" const OSMetaClass *native_tb322fc_aes_parent(void)
@@ -157,6 +167,7 @@ extern "C" void native_tb322fc_services_start(void)
     }
 
     if (native_tb322fc_gop_display_start) {
-        native_tb322fc_gop_display_start();
+        IOThread thr = IOCreateThread(gopDisplayStartThread, nullptr);
+        printf("TB322FC Services: GopDisplay async thread=%p\n", (void *)thr);
     }
 }

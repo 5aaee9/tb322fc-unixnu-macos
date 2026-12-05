@@ -478,9 +478,11 @@ static void attach_gop_device_tree(IOService *provider)
  * / kextd (early COM5 drain). Retry the load+match cleanly instead: every
  * attempt builds and releases its own matching objects, and the caller aborts
  * registration rather than proceeding without a surface root. */
+extern "C" void tb322fc_early_fb_release(void) __attribute__((weak_import));
+
 static bool wait_for_surface_root(void)
 {
-    const unsigned attempts = 6;   /* 6 x (5 s match + 1 s pause) ~= 35 s max */
+    const unsigned attempts = 18;  /* 18 x (5 s match + 1 s pause) ~= 108 s max */
     for (unsigned attempt = 1; attempt <= attempts; attempt++) {
         /* Idempotent once the kext is loaded; re-requested each attempt so a
          * load issued before kextd was up is retried too. */
@@ -710,6 +712,9 @@ extern "C" void native_tb322fc_gop_display_start(void)
     bool started = display->start(provider);
     printf("TB322FC GopDisplay: start -> %d\n", started ? 1 : 0);
     if (started) {
+        if (tb322fc_early_fb_release) {
+            tb322fc_early_fb_release();
+        }
         printf("TB322FC GopDisplay: registerService\n");
         display->registerService();
         printf("TB322FC GopDisplay: registered\n");

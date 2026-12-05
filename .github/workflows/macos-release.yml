@@ -71,7 +71,8 @@ jobs:
           git -C .work/mu_wide_platforms submodule update --init --recursive --depth 1
       - name: Install host toolchain
         run: |
-          brew install llvm@22 lld@22 mtools dtc nasm acpica unifdef zstd age blacktop/tap/ipsw
+          df -h .
+          brew install llvm@22 lld@22 mtools dtc nasm acpica unifdef openssl@3 zstd age blacktop/tap/ipsw
           echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
           llvm=$(brew --prefix llvm@22)
           lld=$(brew --prefix lld@22)
@@ -80,55 +81,79 @@ jobs:
             ln -sfn "$llvm/bin/$tool" ".cache/edk2-llvm22/$tool"
           done
           ln -sfn "$lld/bin/lld-link" ".cache/edk2-llvm22/lld-link"
-      - name: Build Phase-2 UEFI, prelinked kernel, SoftMetal, Data seed, and root image
+      - name: Compute content-addressed XNU cache keys
+        id: cache-key
+        run: python3 tools/ci_cache.py key --github-output "$GITHUB_OUTPUT"
+      - name: Restore pinned feeds cache
+        id: restore-feeds
+        uses: actions/cache/restore@v4
+        with:
+          path: .work/UniXNU/out/feeds
+          key: ${{ steps.cache-key.outputs.feeds-key }}
+      - name: Restore compiled XNU object cache
+        id: restore-xnu
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/build/xnu/ios-obj
+            .work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/.cache/xnu-work
+            .work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/.cache/fakeroot
+            .work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/.cache/sources
+            .work/UniXNU/out/tb322fc/*/tb322fc_macos/.ci-cache
+          key: ${{ steps.cache-key.outputs.xnu-key }}
+      - name: Adopt cached XNU objects and refresh device scripts
+        run: python3 tools/ci_cache.py adopt --key "${{ steps.cache-key.outputs.xnu-key }}"
+      - name: Build Stage-2 macOS 27.3 boot.img, Data seed, and unixnu-root.img
         id: build
         env:
           GITHUB_TOKEN: ${{ github.token }}
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
-          TB322FC_ROOT_PARTITION: ${{ inputs.root_partition }}
         run: |
           set -euo pipefail
-          {
-            python3 tools/ci_firmware.py \
-              --phase 2 \
-              --mu .work/mu_wide_platforms \
-              --unixnu .work/UniXNU \
-              --toolchain .cache/edk2-llvm22 \
-              --target RELEASE \
-              --out out/uefi \
-              --jobs 4
-
-            python3 tools/ci_kernel.py prelink
-            python3 scripts/build-tb322fc-soft-metal.py --out out/softmetal
-
-            # Build macOS Data seed (DBRDISK1) using upstream UniXNU tooling
-            out_dir=".work/UniXNU/out/tb322fc/macos-27.3-26C5035r/tb322fc_macos"
-            mkdir -p out/release
-            if [[ "${{ inputs.build_root_image }}" == "true" ]]; then
-              (cd .work/UniXNU && ./unixnu build userdata -D "$OLDPWD" --os macos-27.3-26C5035r)
-            fi
-          } >"$RUNNER_TEMP/tb322fc-build.log" 2>&1
+          extra=()
+          if [[ "${{ inputs.build_root_image }}" == "true" ]]; then
+            extra+=(--build-root-image)
+          fi
+          if ! python3 tools/ci_release.py \
+            --root-partition "${{ inputs.root_partition }}" \
+            --data-gib "${{ inputs.data_gib }}" \
+            --toolchain .cache/edk2-llvm22 \
+            --out out/release \
+            --jobs 4 \
+            "${extra[@]}" >"$RUNNER_TEMP/tb322fc-build.log" 2>&1; then
+            printf 'Stage-2 release build failed; full log will be encrypted and uploaded to a draft release.\n' >&2
+            exit 1
+          fi
+      - name: Record and save XNU object cache
+        if: success() && steps.restore-xnu.outputs.cache-hit != 'true'
+        run: python3 tools/ci_cache.py record --key "${{ steps.cache-key.outputs.xnu-key }}"
+      - name: Save XNU object cache
+        if: success() && steps.restore-xnu.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/build/xnu/ios-obj
+            .work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/.cache/xnu-work
+            .work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/.cache/fakeroot
+            .work/UniXNU/out/tb322fc/*/tb322fc_macos/tree/.cache/sources
+            .work/UniXNU/out/tb322fc/*/tb322fc_macos/.ci-cache
+          key: ${{ steps.cache-key.outputs.xnu-key }}
       - name: Encrypt device-specific artifacts with age
         id: package
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          out_dir=".work/UniXNU/out/tb322fc/macos-27.3-26C5035r/tb322fc_macos"
-          for f in out/uefi/SILICIUM_UEFI-phase2.fd out/uefi/uefi-phase2.json; do
+          for f in out/release/boot.img out/release/data.dbr out/release/release-manifest.json; do
             [[ -f "$f" ]] && age -r "$ARTIFACT_RECIPIENT" -o "artifacts/${f##*/}.age" "$f"
           done
-          k_lzma=$(find "$out_dir" -name 'kernel.macho.lzma' | head -n 1)
-          if [[ -n "$k_lzma" && -f "$k_lzma" ]]; then
-            age -r "$ARTIFACT_RECIPIENT" -o "artifacts/kernel.macho.lzma.age" "$k_lzma"
-          fi
-          root_img=$(find "$out_dir/userdata" -name '*.img' 2>/dev/null | head -n 1 || true)
-          if [[ -n "$root_img" && -f "$root_img" ]]; then
-            zstd -T0 -3 -c "$root_img" \
+          if [[ -f out/release/unixnu-root.img ]]; then
+            zstd -T0 -3 -c out/release/unixnu-root.img \
               | age -r "$ARTIFACT_RECIPIENT" \
               | split -b 1024m -a 3 - artifacts/unixnu-root.img.zst.age.part-
           fi
           (cd artifacts && shasum -a 256 *.age* > SHA256SUMS)
+          ls -lh artifacts/
       - name: Encrypt diagnostic log on failure
         id: failure_report
         if: ${{ failure() && steps.build.outcome == 'failure' }}
@@ -144,7 +169,7 @@ jobs:
           tag="tb322fc-macos27-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           if [[ "$PACKAGE_STATUS" == "success" ]]; then
             files=(artifacts/*.age* artifacts/SHA256SUMS)
-            notes="Encrypted TB322FC macOS 27.3 (26C5035r) artifacts targeting partition '${{ inputs.root_partition }}'."
+            notes="Encrypted TB322FC macOS 27.3 (26C5035r) Stage-2 Desktop artifacts targeting partition '${{ inputs.root_partition }}'."
           else
             files=(diagnostics/tb322fc-build.log.age)
             notes="Encrypted build log from an unsuccessful TB322FC macOS 27.3 run."

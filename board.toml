@@ -161,3 +161,5 @@ owned_memory_size = "0x33fe00000"
 owned_memory_excluded_ranges = 64
 owned_memory_outside_ranges = 64
 loader_inputs = true
+packed_data_ramdisk = true
+persistent_data = true
