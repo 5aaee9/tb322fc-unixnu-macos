@@ -34,8 +34,13 @@ LOCK = json.loads((ROOT / "upstream.lock.json").read_text())
 # FFS GUID verification: required modules present, broken vendor UFSDxe absent.
 UFSDXE_GUID = "0d51905b-b77e-452a-a2c0-eca0cc8d514a"
 REQUIRED_COMMON_GUIDS = {
-    "UniXNUDxe": "e8d4f0a1-7c3b-4e92-b105-6d8a2f9c3e14",
-    "DarwinBoot": "a6f74e8e-2b5c-4c3f-9d1a-7e3b6f8c2a10",
+    "UniXNU": "9b665204-a133-47a2-9396-9e2b370a4e25",
+    "UniXNUDxe": "29b950cf-586d-49ea-9d71-f88645ccdaf6",
+    "DarwinBoot": "1b64af87-8415-4b57-9b16-680d70913b9f",
+}
+PHASE_DRIVER_GUIDS = {
+    1: ("EldenRamDiskDxe", "03ad2b0e-0e8e-46d9-a976-c424b7f2d7f6"),
+    2: ("EldenPayloadDxe", "8c2f0d5e-41b7-4e63-9a2d-5f6b8c1e3a70"),
 }
 
 
@@ -257,10 +262,16 @@ def main() -> None:
         raise SystemExit(f"Expected {UEFI_SIZE:#x} byte FD at {fd_src}")
 
     fv_report = inspect_fv(fd_src.read_bytes())
-    guids = set(fv_report["file_guids"])
+    guids = {g.lower() for g in fv_report["file_guids"]}
     if UFSDXE_GUID in guids:
         raise SystemExit(f"Refusing firmware containing vendor UFSDxe ({UFSDXE_GUID})")
-    print(f"FV verified: {len(fv_report['volumes'])} volumes, {len(guids)} FFS files, UFSDxe absent")
+    required = dict(REQUIRED_COMMON_GUIDS)
+    phase_name, phase_guid = PHASE_DRIVER_GUIDS[args.phase]
+    required[phase_name] = phase_guid
+    missing = [f"{name} ({guid})" for name, guid in required.items() if guid not in guids]
+    if missing:
+        raise SystemExit(f"Built FV missing required modules: {', '.join(missing)}")
+    print(f"FV verified: {len(fv_report['volumes'])} volumes, {len(guids)} FFS files, UFSDxe absent, all required modules present")
 
     fd_out = out_dir / f"SILICIUM_UEFI-phase{args.phase}.fd"
     shutil.copy2(fd_src, fd_out)

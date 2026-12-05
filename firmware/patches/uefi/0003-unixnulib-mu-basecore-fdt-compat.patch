@@ -1,0 +1,192 @@
+From: TB322FC UniXNU Port <tb322fc@unixnu.local>
+Subject: [PATCH] UniXNULib: use EmbeddedPkg gFdtTableGuid and libfdt API for MU_BASECORE
+
+mu_wide_platforms pins an older MU_BASECORE where gFdtTableGuid lives in
+EmbeddedPkg/EmbeddedPkg.dec and FdtLib exposes <libfdt.h> (fdt_* calls)
+instead of MdePkg's newer Fdt* wrappers. Also drop the unused
+<Library/FdtLib.h> include in Config.c.
+
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Config.c b/package/UniXNUPkg/Library/UniXNULib/Config.c
+--- a/package/UniXNUPkg/Library/UniXNULib/Config.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Config.c
+@@ -9,8 +9,6 @@
+ 
+ #include "Internal.h"
+ 
+-#include <Library/FdtLib.h>
+-
+ //
+ // UniXNU targets AArch64 UEFI only.
+ //
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Inject.c b/package/UniXNUPkg/Library/UniXNULib/Inject.c
+--- a/package/UniXNUPkg/Library/UniXNULib/Inject.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Inject.c
+@@ -11,10 +11,11 @@
+ #include <Guid/Fdt.h>
+ #include <Guid/LinuxEfiInitrdMedia.h>
+ #include <IndustryStandard/Acpi.h>
+-#include <Library/FdtLib.h>
+ #include <Protocol/AcpiTable.h>
+ #include <Protocol/LoadFile2.h>
+ 
++#include <libfdt.h>
++
+ //
+ // Room added to every DTB copy for properties and nodes UniXNU adds.
+ //
+@@ -198,11 +199,11 @@ UniXNUFirmwareCompatible (
+   CONST CHAR8  *Value;
+   INT32        Len;
+ 
+-  if (EFI_ERROR (EfiGetSystemConfigurationTable (&gFdtTableGuid, &Fdt)) || (FdtCheckHeader (Fdt) != 0)) {
++  if (EFI_ERROR (EfiGetSystemConfigurationTable (&gFdtTableGuid, &Fdt)) || (fdt_check_header (Fdt) != 0)) {
+     return NULL;
+   }
+ 
+-  Value = FdtGetProp (Fdt, 0, "compatible", &Len);
++  Value = fdt_getprop (Fdt, 0, "compatible", &Len);
+   if ((Value == NULL) || (Len <= 0)) {
+     return NULL;
+   }
+@@ -226,7 +227,7 @@ EnsureNode (
+   CONST CHAR8  *Start;
+   CONST CHAR8  *End;
+ 
+-  Offset = FdtPathOffset (Fdt, Path);
++  Offset = fdt_path_offset (Fdt, Path);
+   if (Offset >= 0) {
+     return Offset;
+   }
+@@ -247,14 +248,14 @@ EnsureNode (
+       End++;
+     }
+ 
+-    Offset = FdtSubnodeOffsetNameLen (Fdt, Parent, Start, (INT32)(End - Start));
++    Offset = fdt_subnode_offset_namelen (Fdt, Parent, Start, (INT32)(End - Start));
+     if (Offset < 0) {
+       CHAR8  Name[128];
+       UINTN  Len = MIN ((UINTN)(End - Start), sizeof (Name) - 1);
+ 
+       CopyMem (Name, Start, Len);
+       Name[Len] = '\0';
+-      Offset    = FdtAddSubnode (Fdt, Parent, Name);
++      Offset    = fdt_add_subnode (Fdt, Parent, Name);
+       if (Offset < 0) {
+         return Offset;
+       }
+@@ -288,12 +289,12 @@ UniXNUApplyDtPatches (
+     switch (Patch->Op) {
+       case UniXNUDtSet:
+         Offset = EnsureNode (Fdt, Patch->Node);
+-        Result = (Offset < 0) ? Offset : FdtSetProp (Fdt, Offset, Patch->Prop, Patch->Value, (UINT32)Patch->ValueSize);
++        Result = (Offset < 0) ? Offset : fdt_setprop (Fdt, Offset, Patch->Prop, Patch->Value, (UINT32)Patch->ValueSize);
+         break;
+ 
+       case UniXNUDtDeleteProp:
+-        Offset = FdtPathOffset (Fdt, Patch->Node);
+-        Result = (Offset < 0) ? Offset : FdtDelProp (Fdt, Offset, Patch->Prop);
++        Offset = fdt_path_offset (Fdt, Patch->Node);
++        Result = (Offset < 0) ? Offset : fdt_delprop (Fdt, Offset, Patch->Prop);
+         break;
+ 
+       case UniXNUDtAddNode:
+@@ -302,8 +303,8 @@ UniXNUApplyDtPatches (
+         break;
+ 
+       case UniXNUDtDeleteNode:
+-        Offset = FdtPathOffset (Fdt, Patch->Node);
+-        Result = (Offset < 0) ? Offset : FdtDelNode (Fdt, Offset);
++        Offset = fdt_path_offset (Fdt, Patch->Node);
++        Result = (Offset < 0) ? Offset : fdt_del_node (Fdt, Offset);
+         break;
+ 
+       case UniXNUDtOverlay:
+@@ -317,7 +318,7 @@ UniXNUApplyDtPatches (
+           break;
+         }
+ 
+-        Result = FdtOverlayApply (Fdt, Overlay);
++        Result = fdt_overlay_apply (Fdt, Overlay);
+         FreePool (Overlay);
+         break;
+     }
+@@ -331,7 +332,7 @@ UniXNUApplyDtPatches (
+         (Patch->Node != NULL) ? Patch->Node : "(overlay)",
+         (Patch->Prop != NULL) ? ":" : "",
+         (Patch->Prop != NULL) ? Patch->Prop : "",
+-        FdtStrerror (Result)
++        fdt_strerror (Result)
+         );
+     }
+   }
+@@ -363,12 +364,12 @@ UniXNUPrepareDeviceTree (
+   FreeBase = FALSE;
+   if (StrCmp (Entry->Dtb, L"firmware") == 0) {
+     Status = EfiGetSystemConfigurationTable (&gFdtTableGuid, &Base);
+-    if (EFI_ERROR (Status) || (FdtCheckHeader (Base) != 0)) {
++    if (EFI_ERROR (Status) || (fdt_check_header (Base) != 0)) {
+       UniXNULog ("dt: entry wants the firmware DTB but none is installed");
+       return EFI_NOT_FOUND;
+     }
+ 
+-    BaseSize = Fdt32ToCpu (((FDT_HEADER *)Base)->TotalSize);
++    BaseSize = fdt_totalsize (Base);
+   } else {
+     Status = UniXNUReadFile (Entry->Volume, Entry->Dtb, &Base, &BaseSize);
+     if (EFI_ERROR (Status)) {
+@@ -377,7 +378,7 @@ UniXNUPrepareDeviceTree (
+     }
+ 
+     FreeBase = TRUE;
+-    if (FdtCheckHeader (Base) != 0) {
++    if (fdt_check_header (Base) != 0) {
+       UniXNULog ("dt: %s is not a flattened device tree", Entry->Dtb);
+       FreePool (Base);
+       return EFI_VOLUME_CORRUPTED;
+@@ -409,7 +410,7 @@ UniXNUPrepareDeviceTree (
+   }
+ 
+   Tree = (VOID *)(UINTN)Address;
+-  if (FdtOpenInto (Base, Tree, (INT32)Size) != 0) {
++  if (fdt_open_into (Base, Tree, (INT32)Size) != 0) {
+     Status = EFI_VOLUME_CORRUPTED;
+   }
+ 
+@@ -423,7 +424,7 @@ UniXNUPrepareDeviceTree (
+     //
+     UniXNUApplyDtPatches (Tree, Config->Patches, Config->PatchCount);
+     UniXNUApplyDtPatches (Tree, Entry->Patches, Entry->PatchCount);
+-    FdtPack (Tree);
++    fdt_pack (Tree);
+     Status = gBS->InstallConfigurationTable (&gFdtTableGuid, Tree);
+   }
+ 
+@@ -434,7 +435,7 @@ UniXNUPrepareDeviceTree (
+ 
+   UniXNULog (
+     "dt: installed %u bytes, %u global + %u entry patch(es)",
+-    Fdt32ToCpu (((FDT_HEADER *)Tree)->TotalSize),
++    fdt_totalsize (Tree),
+     (UINT32)Config->PatchCount,
+     (UINT32)Entry->PatchCount
+     );
+@@ -444,7 +445,7 @@ UniXNUPrepareDeviceTree (
+   }
+ 
+   if (FdtSize != NULL) {
+-    *FdtSize = Fdt32ToCpu (((FDT_HEADER *)Tree)->TotalSize);
++    *FdtSize = fdt_totalsize (Tree);
+   }
+ 
+   return EFI_SUCCESS;
+diff --git a/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf b/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf
+--- a/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf
++++ b/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf
+@@ -32,6 +32,7 @@
+ 
+ [Packages]
+   MdePkg/MdePkg.dec
++  EmbeddedPkg/EmbeddedPkg.dec
+   UniXNUPkg/UniXNUPkg.dec
+ 
+ [LibraryClasses]

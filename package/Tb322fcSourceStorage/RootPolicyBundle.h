@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-#ifndef TB710FU_ROOT_POLICY_BUNDLE_H
-#define TB710FU_ROOT_POLICY_BUNDLE_H
+#ifndef TB322FC_ROOT_POLICY_BUNDLE_H
+#define TB322FC_ROOT_POLICY_BUNDLE_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -8,7 +8,7 @@
 
 // VROOTB01 v1 layout from UniXNU-sheng@1108068537d5396edb2c63b2f8c6f5b97b0a4bbc,
 // package/SourceRootPolicies.cpp. This helper never maps or owns its input.
-namespace tb710fu {
+namespace tb322fc {
 
 static constexpr size_t kRootPolicyLimit = 16;
 static constexpr size_t kRootPolicyBundleLimit = 128U * 1024U * 1024U;
@@ -79,6 +79,6 @@ static inline bool openRootPolicyBundle(const uint8_t *bytes, size_t length,
     return true;
 }
 
-} // namespace tb710fu
+} // namespace tb322fc
 
 #endif

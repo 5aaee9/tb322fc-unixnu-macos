@@ -536,7 +536,7 @@ extern "C" uint32_t native_legacy_surface_planes(OSObject *surface)
     return (uint32_t)surfaceField(surface, TB322FC_GOP_SURFACE_PLANES, TB322FC_GOP_SURFACE_PLANES_WIDTH);
 }
 
-extern "C" bool tb322fc_backlight_power(bool on);
+extern "C" bool tb322fc_backlight_power(bool on) __attribute__((weak_import));
 
 namespace {
 volatile uintptr_t gBootScanoutVa = 0;
@@ -581,7 +581,9 @@ extern "C" void native_legacy_power_transition(bool on)
     }
     lastState = next;
     printf("TB322FC GopDisplay: pm transition -> %s\n", on ? "ON" : "OFF");
-    (void)tb322fc_backlight_power(on);
+    if (&tb322fc_backlight_power) {
+        (void)tb322fc_backlight_power(on);
+    }
 }
 
 extern "C" void native_legacy_registration_observed(IOService *display)

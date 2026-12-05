@@ -11,7 +11,7 @@ description = "Lenovo Legion Tab Y700 Gen 4 (TB322FC / elden, SM8750P): clean-ro
 example = false
 
 [components]
-include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "SoftwareAES", "AppleKeyStoreState", "RamBlock", "ShengUfs"]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]
 
 [device_tree]
 source = "device:dts/tb322fc.dts"

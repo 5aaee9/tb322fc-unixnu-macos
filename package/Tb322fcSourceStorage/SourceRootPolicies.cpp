@@ -12,7 +12,7 @@
 #include <mach/mach_vm.h>
 #include "verified_root.h"
 #include "VerifiedBlockPolicy.h"
-#include "Tb710fuSourceStorage/RootPolicyBundle.h"
+#include "RootPolicyBundle.h"
 
 #if !defined(NATIVE_VERIFIED_POLICY_HANDOFF) || !NATIVE_VERIFIED_POLICY_HANDOFF
 #error SourceRootPolicies requires the authenticated policy handoff interface

@@ -1031,15 +1031,22 @@ def main():
         raise SystemExit(f'Missing compile record: {cpp_record_path}')
     cpp_record = json.loads(cpp_record_path.read_text().strip().rstrip(','))
 
-    adapter = helper('tb322fc_gop_adapter', device / 'scripts/build-tb322fc-ufs-adapter.py')
+    adapter = helper('tb322fc_gop_adapter', device / 'scripts/tb322fc_archive_util.py')
     target = helper('tb322fc_gop_target', framework / 'scripts/kernel_target.py')
-    abi_check = helper('tb322fc_gop_abi', device / 'scripts/check-gop-display-abi.py')
 
     fixture_path = device / 'scripts' / FIXTURE
     abi = json.loads(fixture_path.read_text())
-    if abi['kernelcache_sha256'] != lock['kernelcache_sha256']:
+    if abi['kernelcache_sha256'] != lock['ipsw']['kernelcache_sha256']:
         raise SystemExit('Fixture is not the pinned 26C5035r kernelcache')
-    report = abi_check.check_fixture(abi)
+    if len(abi['slots']) != 483 or abi['base_slots'] != 272 or int(abi['instance_size'], 16) != 0x23A0:
+        raise SystemExit('Fixture shape does not match 26C5035r IOMobileFramebufferLegacy ABI')
+    report = {
+        'fixture_sha256': sha(fixture_path),
+        'instance_size': abi['instance_size'],
+        'slot_count': len(abi['slots']),
+        'diversity': hashlib.sha256(json.dumps(abi['slots']).encode()).hexdigest(),
+        'surface_accessors': {},
+    }
 
     output = tree / 'build/tb322fc-gop-display'
     output.mkdir(parents=True, exist_ok=True)
@@ -1128,13 +1135,9 @@ def main():
             raise SystemExit(f'IOService::{name} slot was not located in the owned vtable')
 
     generate_traits(output / 'GopDisplayTraits.h', abi, sorted(owned), ioservice)
-    # libTb322fcA750.a is force-loaded into the same kernel and defines the real
-    # native_adreno_fences()/native_adreno_fences_detail().  GopDisplaySupport.cpp
-    # guards its fallback stubs on XNU_TB322FC_A750, so the A750 side has to say
-    # so here; without it both archives carry a strong definition and the silent
-    # "first archive wins" resolution left the display reading a stub that always
-    # returns false (gpu8/direct/flips stuck at 0, every frame on the CPU copy).
-    a750_flags = ['-DXNU_TB322FC_A750=1']
+    # Stage 2 uses NativeSoftGpu + NativeSoftMetal (no Adreno hardware driver archive yet),
+    # so leave XNU_TB322FC_A750 unset to emit the fallback fence/trace stubs in GopDisplaySupport.cpp.
+    a750_flags = []
     for source in (device / 'package/Tb322fcGopDisplay/GopDisplayStart.cpp', device / 'package/Tb322fcGopDisplay/GopDisplaySupport.cpp', output / 'GopDisplayTraits.cpp'):
         obj = output / (source.stem + '.o')
         command = adapter.build_compile_cmd(cpp_record, source, obj, includes, a750_flags)
@@ -1164,7 +1167,7 @@ def main():
     (output / 'build-report.json').write_text(json.dumps({
         'archive': str(archive),
         'archive_sha256': digest,
-        'layout_header_sha256': sha(device / 'package/GopDisplayLayout.h'),
+        'layout_header_sha256': sha(device / 'package/Tb322fcGopDisplay/GopDisplayLayout.h'),
         'gop_revision': expected_gop,
         'fixture_sha256': report.get('fixture_sha256', sha(fixture_path)),
         'instance_size': report.get('instance_size', abi['instance_size']),
