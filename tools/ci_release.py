@@ -421,7 +421,7 @@ def main() -> None:
     dtb_path = out_dir / "tb322fc.dtb"
     run([
         "dtc", "-I", "dts", "-O", "dtb",
-        "-i", str(WORK_UX / "soc/sm8750/dts"),
+        "-i", str(ROOT / "soc/sm8750/dts"),
         "-o", str(dtb_path),
         str(ROOT / "dts/tb322fc.dts"),
     ])
