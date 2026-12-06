@@ -133,7 +133,7 @@ inline int wcn7861PeriRequest(Port &p, Wcn7861PeriState &st, const uint8_t *cmd,
 {
     const Hw &hw = *p.hw;
     if (len < 6u) return -22;
-    const uint16_t opcode = uint16_t(cmd[2]) | (uint16_t(cmd[3]) << 8);
+    const uint16_t opcode = uint16_t(uint16_t(cmd[2]) | (uint16_t(cmd[3]) << 8));
     const uint8_t subop = cmd[5];
     const uint8_t ssid = len > 6u ? cmd[6] : 0u;
 

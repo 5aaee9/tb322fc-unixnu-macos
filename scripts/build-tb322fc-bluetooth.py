@@ -370,6 +370,7 @@ def main() -> None:
         board_dir,
         piano_bt,
         piano_repo / "package/PianoPower",
+        piano_repo / "package/PianoKeyboard",
         piano_repo / "package/include",
         tree / ".cache/xnu-work/osfmk",
         tree / ".cache/xnu-work/libkern",
