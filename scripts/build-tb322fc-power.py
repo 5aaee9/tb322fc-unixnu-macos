@@ -29,7 +29,6 @@ PIANO_POWER_C = [
     "QcomSmp2p.c",
     "QcomGlink.c",
     "QcomMdt.c",
-    "QcomQrtr.c",
     "QrtrPorts.c",
     "PianoQrtr.c",
     "FatVolume.c",
