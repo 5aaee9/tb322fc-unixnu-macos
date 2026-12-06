@@ -76,6 +76,57 @@ def main() -> None:
     acf_c = gen_dir / "Tb322fcAudioFw.c"
     emit_acf_c(fw_dir, acf_c)
 
+    # Replace float/double math in AudioControl.h::piano_audio_input_percent with pure integer
+    # IEEE-754 decoding so arm64e kernel builds emit zero _fma/_fmaf/soft-fp imports.
+    audio_ctrl = (piano_audio / "AudioControl.h").read_text()
+    old_fn = (
+        "static inline int piano_audio_input_percent(uint64_t raw)\n"
+        "{\n"
+        "    if (raw <= 100) return (int)raw;\n"
+        "    if (raw >> 32) {\n"
+        "        union { uint64_t u; double d; } d = {raw};\n"
+        "        return d.d >= 0.0 && d.d <= 1.0 ? (int)(d.d * 100.0 + 0.5) : -1;\n"
+        "    }\n"
+        "    union { uint32_t u; float f; } f = {(uint32_t)raw};\n"
+        "    /* Integer garbage must not become a subnormal Float32 zero. */\n"
+        "    return (f.u & 0x7f800000U) && f.f >= 0.0f && f.f <= 1.0f ? (int)(f.f * 100.0f + 0.5f) : -1;\n"
+        "}\n"
+    )
+    new_fn = (
+        "static inline int piano_audio_input_percent(uint64_t raw)\n"
+        "{\n"
+        "    if (raw <= 100) return (int)raw;\n"
+        "    if (raw >> 32) {\n"
+        "        if (raw >> 63) return -1;\n"
+        "        int exp = (int)((raw >> 52) & 0x7ffU) - 1023;\n"
+        "        uint64_t frac = raw & ((1ULL << 52) - 1ULL);\n"
+        "        if (exp == -1023) return frac == 0 ? 0 : -1;\n"
+        "        if (exp > 0 || (exp == 0 && frac != 0)) return -1;\n"
+        "        if (exp == 0) return 100;\n"
+        "        if (exp < -10) return 0;\n"
+        "        uint64_t mant = (1ULL << 52) | frac;\n"
+        "        uint64_t shift = (uint64_t)(52 - exp);\n"
+        "        return (int)((mant * 100ULL + (1ULL << (shift - 1))) >> shift);\n"
+        "    }\n"
+        "    uint32_t u = (uint32_t)raw;\n"
+        "    if ((u >> 31) || !(u & 0x7f800000U)) return -1;\n"
+        "    int exp = (int)((u >> 23) & 0xffU) - 127;\n"
+        "    uint32_t frac = u & ((1U << 23) - 1U);\n"
+        "    if (exp > 0 || (exp == 0 && frac != 0)) return -1;\n"
+        "    if (exp == 0) return 100;\n"
+        "    if (exp < -10) return 0;\n"
+        "    uint64_t mant = (1ULL << 23) | frac;\n"
+        "    uint64_t shift = (uint64_t)(23 - exp);\n"
+        "    return (int)((mant * 100ULL + (1ULL << (shift - 1))) >> shift);\n"
+        "}\n"
+    )
+    if old_fn not in audio_ctrl:
+        raise SystemExit("AudioControl.h piano_audio_input_percent anchor missing")
+    (gen_dir / "AudioControl.h").write_text(audio_ctrl.replace(old_fn, new_fn, 1))
+    # Also copy PianoAudioDevice.cpp into gen_dir so #include "AudioControl.h" resolves to gen_dir first.
+    dev_cpp = gen_dir / "PianoAudioDevice.cpp"
+    dev_cpp.write_text((piano_audio / "PianoAudioDevice.cpp").read_text())
+
     board_dir = device / "package/Tb322fcAudio"
     includes = [
         gen_dir,
@@ -92,6 +143,7 @@ def main() -> None:
     ]
     cxx_flags = [
         "-Dconstinit=",
+        "-ffp-contract=off",
         "-Wno-sign-conversion",
         "-Wno-shorten-64-to-32",
         "-Wno-missing-field-initializers",
@@ -103,7 +155,7 @@ def main() -> None:
         (c_record, piano_audio / "AudioDspLink.c", output / "AudioDspLink.o", c_flags, True),
         (c_record, board_dir / "Tb322fcAudioReach.c", output / "Tb322fcAudioReach.o", c_flags, True),
         (c_record, acf_c, output / "Tb322fcAudioFw.o", c_flags, True),
-        (cxx_record, piano_audio / "PianoAudioDevice.cpp", output / "PianoAudioDevice.o", cxx_flags, False),
+        (cxx_record, dev_cpp, output / "PianoAudioDevice.o", cxx_flags, False),
         (cxx_record, board_dir / "Tb322fcAw88461.cpp", output / "Tb322fcAw88461.o", cxx_flags, False),
         (cxx_record, board_dir / "Tb322fcAudio.cpp", output / "Tb322fcAudio.o", cxx_flags, False),
     ]
