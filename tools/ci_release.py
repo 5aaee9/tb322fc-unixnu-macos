@@ -263,6 +263,7 @@ def main() -> None:
     parser.add_argument("--data-gib", type=int, default=90)
     parser.add_argument("--build-root-image", action="store_true")
     parser.add_argument("--toolchain", type=Path, default=ROOT / ".cache/edk2-llvm22")
+    parser.add_argument("--data-dbr-cache", type=Path, default=None, help="Reuse/populate a stable cached data.dbr seed")
     parser.add_argument("--out", type=Path, default=ROOT / "out/release")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
@@ -405,20 +406,29 @@ def main() -> None:
     trustcache_path = out_dir / "kernel.macho.trustcache"
     build_trustcache_bundle(owner_hashes, apple_tc_modules, trustcache_path)
 
-    # 7. Build clean writable APFS data.dbr seed (admin auto-login + skip-setup; GPU bundle installed at boot via NGPUADD2)
+    # 7. Build or reuse stable writable APFS data.dbr seed (keeps seedHash identical across kernel/GPU rebuilds)
     data_dbr = out_dir / "data.dbr"
     if data_dbr.exists():
         data_dbr.unlink()
-    account_json = json.dumps({"name": "admin", "real_name": "Admin", "password": lab_pw}).encode("utf-8")
-    run([
-        "sudo", "-n", sys.executable, str(WORK_UX / "scripts/make-macos-data-seed.py"),
-        str(raw_images["OS"]), str(data_dbr),
-        "--gib", str(args.data_gib),
-        "--skip-setup",
-        "--user-stdin",
-        "--auto-login",
-        "--volume-uuid", DATA_VOLUME_UUID,
-    ], cwd=WORK_UX, input_bytes=account_json)
+    cache_dbr = args.data_dbr_cache.resolve() if args.data_dbr_cache else None
+    if cache_dbr and cache_dbr.is_file() and cache_dbr.stat().st_size > 0:
+        shutil.copy2(cache_dbr, data_dbr)
+        print(f"Reused cached data.dbr seed: {cache_dbr} ({data_dbr.stat().st_size} B, sha256={sha256_file(data_dbr)[:16]}...)")
+    else:
+        account_json = json.dumps({"name": "admin", "real_name": "Admin", "password": lab_pw}).encode("utf-8")
+        run([
+            "sudo", "-n", sys.executable, str(WORK_UX / "scripts/make-macos-data-seed.py"),
+            str(raw_images["OS"]), str(data_dbr),
+            "--gib", str(args.data_gib),
+            "--skip-setup",
+            "--user-stdin",
+            "--auto-login",
+            "--volume-uuid", DATA_VOLUME_UUID,
+        ], cwd=WORK_UX, input_bytes=account_json)
+        if cache_dbr:
+            cache_dbr.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(data_dbr, cache_dbr)
+            print(f"Cached data.dbr seed to {cache_dbr} (sha256={sha256_file(data_dbr)[:16]}...)")
 
     # 8. Build Mac17,11 Stage 2 ADT (PackedRAMDisk + TrustCache + GpuAddon + RootPolicies)
     dtb_path = out_dir / "tb322fc.dtb"

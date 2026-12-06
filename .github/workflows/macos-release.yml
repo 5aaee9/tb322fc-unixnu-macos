@@ -133,7 +133,27 @@ jobs:
             tb322fc-gpu-userspace-v1-
       - name: Compute content-addressed XNU cache keys
         id: cache-key
-        run: python3 tools/ci_cache.py key --github-output "$GITHUB_OUTPUT"
+        env:
+          UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+        run: |
+          python3 tools/ci_cache.py key --github-output "$GITHUB_OUTPUT"
+          python3 -c '
+          import hashlib, json, os
+          lock = json.load(open("upstream.lock.json"))
+          h = hashlib.sha256()
+          h.update(lock["os_profile"].encode())
+          h.update(lock["ipsw"]["kernelcache_sha256"].encode())
+          h.update(lock["unixnu"]["commit"].encode())
+          h.update(b":${{ inputs.data_gib }}:")
+          h.update(os.environ["UNIXNU_LAB_PASSWORD"].encode())
+          print("data-seed-key=tb322fc-data-seed-v1-" + h.hexdigest()[:16])
+          ' >> "$GITHUB_OUTPUT"
+      - name: Restore stable data.dbr seed cache
+        id: restore-data-seed
+        uses: actions/cache/restore@v4
+        with:
+          path: out/data-seed-cache/data.dbr
+          key: ${{ steps.cache-key.outputs.data-seed-key }}
       - name: Restore pinned feeds cache
         id: restore-feeds
         uses: actions/cache/restore@v4
@@ -170,6 +190,7 @@ jobs:
           if ! python3 tools/ci_release.py \
             --root-partition "${{ inputs.root_partition }}" \
             --data-gib "${{ inputs.data_gib }}" \
+            --data-dbr-cache out/data-seed-cache/data.dbr \
             --toolchain .cache/edk2-llvm22 \
             --out out/release \
             --jobs 4 \
@@ -218,6 +239,12 @@ jobs:
         with:
           path: .work/UniXNU/out/feeds
           key: ${{ steps.cache-key.outputs.feeds-key }}
+      - name: Save stable data.dbr seed cache
+        if: always() && !cancelled() && steps.restore-data-seed.outputs.cache-hit != 'true' && hashFiles('out/data-seed-cache/data.dbr') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: out/data-seed-cache/data.dbr
+          key: ${{ steps.cache-key.outputs.data-seed-key }}
       - name: Encrypt device-specific artifacts with age
         id: package
         run: |
