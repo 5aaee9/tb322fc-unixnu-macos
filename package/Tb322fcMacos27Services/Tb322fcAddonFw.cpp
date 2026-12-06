@@ -77,7 +77,7 @@ bool locateAddon(const uint8_t **outPtr, uint64_t *outLen)
     if (!phys || bytes < kHeaderBytes || bytes > 64ull * 1024ull * 1024ull) {
         return false;
     }
-    const vm_offset_t va = ml_static_ptovirt(pmap_paddr_t(phys));
+    const vm_offset_t va = ml_static_ptovirt(vm_offset_t(phys));
     if (!va) {
         return false;
     }
