@@ -7,7 +7,7 @@ CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
 CONFIG_XNU_DT_PANIC_REGION=y
 CONFIG_XNU_ARMVIRT_PLATFORM=n
 
-CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/tb322fc-usb-cdc/libTb322fcUsbCdc.a -Wl,-force_load,{tree}/build/tb322fc-source-storage/libTb322fcSourceStorage.a -Wl,-force_load,{tree}/build/tb322fc-macos27-services/libTb322fcMacos27Services.a -Wl,-force_load,{tree}/build/tb322fc-gop-display/libTb322fcGopDisplay.a -Wl,-force_load,{tree}/build/tb322fc-a830/libTb322fcA830.a"
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/tb322fc-usb-cdc/libTb322fcUsbCdc.a -Wl,-force_load,{tree}/build/tb322fc-source-storage/libTb322fcSourceStorage.a -Wl,-force_load,{tree}/build/tb322fc-macos27-services/libTb322fcMacos27Services.a -Wl,-force_load,{tree}/build/tb322fc-gop-display/libTb322fcGopDisplay.a -Wl,-force_load,{tree}/build/tb322fc-a830/libTb322fcA830.a -Wl,-force_load,{tree}/build/tb322fc-power/libTb322fcPower.a -Wl,-force_load,{tree}/build/tb322fc-wifi/libTb322fcWifi.a -Wl,-force_load,{tree}/build/tb322fc-usbhost/libTb322fcUsbHost.a"
 CONFIG_XNU_EXTRA_CFLAGS="-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding -DXNU_TB322FC_SOURCE_STORAGE=1 -DXNU_TB322FC_USB_CDC=1 -DXNU_TB322FC_OWNER_AUTH_OPEN=1 -DXNU_TB322FC_MACOS27_SERVICES=1 -DXNU_TB322FC_A830=1"
 
 # SourceStorage loads com.apple.iokit.IOStorageFamily first and then registers
