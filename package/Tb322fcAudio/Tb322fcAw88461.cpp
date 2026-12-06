@@ -377,6 +377,12 @@ bool loadProfileFromAcf(AmpDev &amp)
 
 bool startOneAmp(AmpDev &amp)
 {
+    uint16_t status = 0;
+    uint16_t ng = 0;
+    uint16_t readyMask = 0;
+    bool locked = false;
+    bool ready = false;
+
     if (!amp.present || amp.faulted) {
         return false;
     }
@@ -390,8 +396,6 @@ bool startOneAmp(AmpDev &amp)
     restoreBus();
     IOSleep(3);
 
-    uint16_t status = 0;
-    bool locked = false;
     for (unsigned tries = 0; tries < 50u; ++tries) {
         if (regRead(amp.addr, kRegSysSt, &status) &&
             (status & kMaskPllLock) == kMaskPllLock) {
@@ -412,15 +416,13 @@ bool startOneAmp(AmpDev &amp)
     restoreBus();
     IOSleep(2);
 
-    uint16_t ng = 0;
     if (!regRead(amp.addr, kRegNgCtrl3, &ng)) {
         goto fail;
     }
-    uint16_t readyMask = uint16_t(kMaskPllLock | kBitBoostReady);
+    readyMask = uint16_t(kMaskPllLock | kBitBoostReady);
     if (!(ng & kBitNoiseGate)) {
         readyMask = uint16_t(readyMask | kBitSwitching);
     }
-    bool ready = false;
     for (unsigned tries = 0; tries < 15u; ++tries) {
         if (regRead(amp.addr, kRegSysSt, &status) &&
             (status & readyMask) == readyMask) {
