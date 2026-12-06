@@ -121,7 +121,11 @@ jobs:
           rm -f "$key_file" "$RUNNER_TEMP/tb322fc-gpu-fw.tar.zst.age"
           test -f "$fw_dir/qcom/gen80000_gmu.bin"
           test -f "$fw_dir/qcom/sm8750/gen80000_zap.mbn"
-          echo "Staged private TB322FC Adreno 830 firmware into ephemeral runner temp."
+          test -f "$fw_dir/novatek_ts_csot_3k_fw.bin"
+          test -f "$fw_dir/awinic/y700-gen4-speakers.bin"
+          test -f "$fw_dir/qca/brhbtfw20.tlv"
+          test -f "$fw_dir/qca/brhbtnv20.bin"
+          echo "Staged private TB322FC GPU/Touch/Audio/BT firmware into ephemeral runner temp."
       - name: Restore Turnip A830 and metal2vulkan bridge cache
         id: restore-gpu-userspace
         uses: actions/cache/restore@v4

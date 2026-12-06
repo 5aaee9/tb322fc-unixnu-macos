@@ -47,6 +47,9 @@ archives = [
   "build-tb322fc-usbhost.py",
   "build-tb322fc-backlight.py",
   "build-tb322fc-input.py",
+  "build-tb322fc-touch.py",
+  "build-tb322fc-audio.py",
+  "build-tb322fc-bluetooth.py",
 ]
 
 [package.defconfig]

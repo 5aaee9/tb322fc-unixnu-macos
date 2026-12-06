@@ -29,6 +29,9 @@ extern "C" void tb322fc_wifi_start(void) __attribute__((weak_import));
 extern "C" void tb322fc_usbhost_start(void) __attribute__((weak_import));
 extern "C" void tb322fc_backlight_start(void) __attribute__((weak_import));
 extern "C" void tb322fc_input_start(void) __attribute__((weak_import));
+extern "C" void tb322fc_touch_start(void) __attribute__((weak_import));
+extern "C" void tb322fc_audio_start(void) __attribute__((weak_import));
+extern "C" void tb322fc_bt_start(void) __attribute__((weak_import));
 extern "C" volatile uint32_t native_aes_kat_status;
 extern "C" volatile uint32_t native_aes_registered;
 extern "C" volatile uint32_t native_aes_interface_status;
@@ -226,6 +229,15 @@ extern "C" void native_tb322fc_services_start(void)
     }
     if (tb322fc_input_start) {
         tb322fc_input_start();
+    }
+    if (tb322fc_touch_start) {
+        tb322fc_touch_start();
+    }
+    if (tb322fc_audio_start) {
+        tb322fc_audio_start();
+    }
+    if (tb322fc_bt_start) {
+        tb322fc_bt_start();
     }
 
     if (native_tb322fc_gop_display_start) {
