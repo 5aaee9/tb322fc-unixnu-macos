@@ -30,6 +30,7 @@ PIANO_POWER_C = [
     "QcomGlink.c",
     "QcomMdt.c",
     "QcomQrtr.c",
+    "QrtrPorts.c",
     "PianoQrtr.c",
     "FatVolume.c",
     "PianoAdspFirmware.c",
