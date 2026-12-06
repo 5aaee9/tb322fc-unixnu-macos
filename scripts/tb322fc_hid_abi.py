@@ -19,8 +19,6 @@ REQUIRED_SLOTS = {
     "TB322FC_HID_SLOT_NEW_LOCATION": "19newLocationIDNumberEv",
     "TB322FC_HID_SLOT_NEW_USAGE_PAGE": "25newPrimaryUsagePageNumberEv",
     "TB322FC_HID_SLOT_NEW_USAGE": "21newPrimaryUsageNumberEv",
-    "TB322FC_HID_SLOT_NEW_DESC": "19newReportDescriptorEPP18IOMemoryDescriptor",
-    "TB322FC_HID_SLOT_HANDLE_REPORT": "12handleReportEP18IOMemoryDescriptor15IOHIDReportTypej",
 }
 
 
@@ -127,8 +125,24 @@ def emit_hid_slots(framework: Path, device: Path, lock: dict, out_header: Path) 
     for macro, suffix in REQUIRED_SLOTS.items():
         matches = [idx for idx, s in enumerate(slot_syms) if s.endswith(suffix)]
         if len(matches) != 1:
-            raise SystemExit(f"Expected 1 slot matching *{suffix} in IOHIDDevice, got {matches}: {[slot_syms[m] for m in matches]}")
+            raise SystemExit(
+                f"Expected 1 slot matching *{suffix} in IOHIDDevice, got {matches}: {[slot_syms[m] for m in matches]}"
+            )
         resolved[macro] = matches[0]
+
+    # newReportDescriptor() is the sole pure-virtual slot (= 0) in IOHIDDevice.
+    pure_slots = [idx for idx, s in enumerate(slot_syms) if "cxa_pure_virtual" in s]
+    if len(pure_slots) != 1:
+        raise SystemExit(f"Expected 1 pure-virtual slot (newReportDescriptor) in IOHIDDevice, got {pure_slots}")
+    resolved["TB322FC_HID_SLOT_NEW_DESC"] = pure_slots[0]
+
+    # handleReport(IOMemoryDescriptor *, IOHIDReportType, IOOptionBits) sits right after newReportDescriptor().
+    hr_matches = [idx for idx, s in enumerate(slot_syms) if "12handleReportEP18IOMemoryDescriptor" in s]
+    if len(hr_matches) != 1:
+        raise SystemExit(
+            f"Expected 1 handleReport slot in IOHIDDevice, got {hr_matches}: {[slot_syms[m] for m in hr_matches]}"
+        )
+    resolved["TB322FC_HID_SLOT_HANDLE_REPORT"] = hr_matches[0]
 
     div_str = ", ".join(f"{d:#06x}" for d in divs)
     lines = [
