@@ -42,6 +42,9 @@ archives = [
   "build-tb322fc-macos27-services.py",
   "build-tb322fc-gop-display.py",
   "build-tb322fc-a830.py",
+  "build-tb322fc-power.py",
+  "build-tb322fc-wifi.py",
+  "build-tb322fc-usbhost.py",
 ]
 
 [package.defconfig]
@@ -106,9 +109,12 @@ kernel_args = [
   "timebase-hz=24000000",
   "kern.maxvnodes=65536",
   "window-auto=0",
-  "tb322fc-usb-early=1",
   "tb322fc-wdog-keepalive=1",
   "tb322fc-panic-fastboot=1",
+  "tb322fc-power=2",
+  "piano-wifi=8",
+  "piano-wifi-iova=1",
+  "piano-usbhost=6",
   "native-source-storage=1",
   "native-ufs-root=1",
   "tb322fc-root-partition=unixnu",

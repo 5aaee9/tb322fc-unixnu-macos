@@ -260,6 +260,8 @@ def main() -> None:
 
     common_flags = [
         "-DADRENO830_MACOS=1",
+        "-Dconstinit=",
+        "-DPIANO_KEXT_NAME=\"A830\"",
         "-Wno-sign-conversion",
         "-Wno-shorten-64-to-32",
         "-Wno-missing-field-initializers",

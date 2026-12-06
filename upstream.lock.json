@@ -42,7 +42,15 @@
     "commit": "5ba8df86d8957842d5f6e7a26b22b492b1e2746e",
     "sparse_paths": [
       "package/PianoA830",
-      "package/include"
+      "package/PianoPower",
+      "package/PianoWifi",
+      "package/PianoUsbHost",
+      "package/PianoXhciHost",
+      "package/PianoDwc3",
+      "package/common",
+      "package/include",
+      "data/usb-xhci",
+      "tooling/native/piano-wifi-supplicant"
     ]
   },
   "mesa": {

@@ -132,6 +132,94 @@ def defer_constructor(obj: Path, late: Path, init_symbol: str) -> None:
     late.write_bytes(bytes(data))
 
 
+def scan_external_strong_symbols(tree: Path, self_dir: Path) -> set[str]:
+    """Collect strong external symbols already defined by sibling archives."""
+    archives = [
+        p for p in sorted((tree / "build").glob("*/*.a"))
+        if p.parent.resolve() != self_dir.resolve()
+    ]
+    if not archives:
+        return set()
+    out = subprocess.check_output(["xcrun", "nm", "-m", *[str(a) for a in archives]], text=True)
+    strong: set[str] = set()
+    for line in out.splitlines():
+        if " weak external " in line or "(undefined)" in line:
+            continue
+        if " external " in line:
+            sym = line.rsplit(" ", 1)[-1].strip()
+            if sym:
+                strong.add(sym)
+    return strong
+
+
+def coalesce_weak_for_fixup_chains(
+    tree: Path,
+    self_dir: Path,
+    objects: list[Path],
+    label: str = "tb322fc",
+) -> None:
+    """Clear N_WEAK_DEF on one copy of each unoverridden weak default so arm64e
+    ld64 -fixup_chains binds it statically (0 chained fixup imports) without mutating LC_DYSYMTAB."""
+    N_STAB, N_PEXT, N_TYPE, N_EXT, N_SECT, N_WEAK_DEF = 0xE0, 0x10, 0x0E, 0x01, 0x0E, 0x0080
+
+    external_strong = scan_external_strong_symbols(tree, self_dir)
+    datas = [bytearray(p.read_bytes()) for p in objects]
+    defs: dict[str, list[tuple[int, int, int, bool, bool]]] = {}
+
+    for idx, data in enumerate(datas):
+        magic, _, _, kind, ncmds = struct.unpack_from("<5I", data, 0)
+        if magic != 0xFEEDFACF or kind != 1:
+            continue
+        off = 32
+        symtab = None
+        for _ in range(ncmds):
+            cmd, size = struct.unpack_from("<II", data, off)
+            if cmd == 2:
+                symtab = struct.unpack_from("<4I", data, off + 8)
+                break
+            off += size
+        if not symtab:
+            continue
+        symoff, nsyms, stroff, strsize = symtab
+        strings = bytes(data[stroff : stroff + strsize])
+        for s in range(nsyms):
+            at = symoff + 16 * s
+            strx, n_type, _, n_desc, _ = struct.unpack_from("<IBBHQ", data, at)
+            if (n_type & N_STAB) or not (n_type & N_EXT) or (n_type & N_TYPE) != N_SECT:
+                continue
+            name = strings[strx : strings.index(b"\0", strx)].decode("utf-8", errors="ignore")
+            defs.setdefault(name, []).append((idx, at, n_desc, bool(n_desc & N_WEAK_DEF), bool(n_type & N_PEXT)))
+
+    modified: set[int] = set()
+    strengthened: list[str] = []
+    deferred_external: list[str] = []
+
+    for name, entries in sorted(defs.items()):
+        if name.startswith("__Z"):
+            continue
+        strong = [e for e in entries if not e[3]]
+        if len(strong) > 1:
+            names = ", ".join(objects[e[0]].name for e in strong)
+            raise SystemExit(f"{label}: duplicate strong symbol {name} in {names}")
+        if strong:
+            continue
+        if name in external_strong:
+            deferred_external.append(name)
+            continue
+        k_idx, k_at, k_desc, k_weak, k_pext = entries[0]
+        if k_weak and not k_pext:
+            struct.pack_into("<H", datas[k_idx], k_at + 6, k_desc & ~N_WEAK_DEF)
+            modified.add(k_idx)
+            strengthened.append(name)
+
+    for idx in modified:
+        objects[idx].write_bytes(bytes(datas[idx]))
+    print(
+        f"{label}: strengthened {len(strengthened)} weak defaults; "
+        f"left {len(deferred_external)} to sibling archives ({', '.join(deferred_external[:8])})"
+    )
+
+
 def pack_archive_and_invalidate(
     tree: Path,
     archive: Path,

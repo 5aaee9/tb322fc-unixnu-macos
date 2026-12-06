@@ -16,6 +16,9 @@
 #include "Tb322fcA830.h"
 #include "Tb322fcGpuFirmwarePins.h"
 #include "Tb322fcGpuInputs.h"
+#define PIANO_SCM_LOCK_KERNEL 1
+#include <PianoScmLock.h>
+#include <PianoSpmi.h>
 
 extern "C" const uint8_t native_adreno_firmware_image[];
 extern "C" const uint8_t native_adreno_sqe_firmware_image[];
@@ -309,6 +312,32 @@ extern "C" uint32_t adreno830_board_hang_ms(void)
 extern "C" bool adreno830_qualification_log_ready(void)
 {
     return false;
+}
+
+/* Single strong SM8750 cross-driver synchronization words (shared by A830, Power/ADSP, Wifi, UsbHost, BT). */
+extern "C" {
+volatile uint32_t sm8750_scm_owner = 0;
+volatile uint32_t piano_wcn_rails_state = 0;
+volatile uint32_t piano_wcn_pmu_owner = 0;
+volatile uint32_t piano_mm_votes_owner = 0;
+volatile uint32_t piano_mm_votes[32] = {};
+PianoSpmiWords piano_spmi_words = {};
+void piano_a830_llcc_island4_run(bool) {}
+void piano_a830_llcc_audit_wait(bool) {}
+bool piano_a830_llcc_island_ready(void) { return false; }
+}
+
+namespace {
+PIANO_SCM_KERNEL_LOCK(gTb322fcScmLock, PianoScmTagA830, "Tb322fcA830");
+}  // namespace
+
+extern "C" void adreno830_board_scm_hold(int take)
+{
+    if (take) {
+        piano_scm_kernel_take(&gTb322fcScmLock);
+    } else {
+        piano_scm_kernel_give(&gTb322fcScmLock);
+    }
 }
 
 extern "C" IOReturn tb322fc_a830_board_start(unsigned level)

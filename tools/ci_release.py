@@ -189,6 +189,86 @@ def find_data_volume_dev(whole_disk: str) -> str:
     raise SystemExit(f"No APFS volume found on {whole_disk}")
 
 
+def build_wifi_supplicant(work_dir: Path) -> tuple[Path, Path]:
+    """Compile and ad-hoc sign piano-wifi-supplicant (WPA2-PSK 802.1X daemon) for arm64e."""
+    src_dir = ROOT / ".work/UniXNU-xiaomipad8pro/tooling/native/piano-wifi-supplicant"
+    src_c = src_dir / "piano-wifi-supplicant.c"
+    plist_src = src_dir / "com.unixnu.piano-wifi-supplicant.plist"
+    if not src_c.is_file() or not plist_src.is_file():
+        raise SystemExit(f"Missing piano-wifi-supplicant sources under {src_dir}")
+    out_dir = work_dir / "wifi-supplicant"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_bin = out_dir / "piano-wifi-supplicant"
+    run([
+        "xcrun", "clang", "-arch", "arm64e", "-O2",
+        "-mmacosx-version-min=15.0",
+        "-Wall", "-Wextra", "-Wno-unused-parameter",
+        str(src_c), "-o", str(out_bin),
+    ])
+    run([
+        "codesign", "-f", "-s", "-",
+        "--identifier", "com.unixnu.piano-wifi-supplicant",
+        str(out_bin),
+    ])
+    print(f"Built piano-wifi-supplicant: {out_bin} ({out_bin.stat().st_size} B)")
+    return out_bin, plist_src
+
+
+def stage_wifi_supplicant_into_seed(
+    seed_in: Path,
+    seed_out: Path,
+    supplicant_bin: Path,
+    supplicant_plist: Path,
+) -> None:
+    """Stage piano-wifi-supplicant + LaunchDaemon plist into DBRDISK1 data.dbr."""
+    sys.path.insert(0, str(WORK_UX / "drivers/DarwinBoot/Test"))
+    import packed_ramdisk  # type: ignore
+
+    logical, extents = packed_ramdisk.regions(seed_in.read_bytes())
+    with tempfile.TemporaryDirectory(prefix="tb322fc-seed-wifi-") as tmp_s:
+        tmp = Path(tmp_s)
+        raw = tmp / "seed.raw"
+        with raw.open("wb") as f:
+            f.truncate(logical)
+            for offset, data in extents:
+                f.seek(offset)
+                f.write(data)
+        attached = plistlib.loads(subprocess.check_output([
+            "hdiutil", "attach", "-imagekey", "diskimage-class=CRawDiskImage",
+            "-nomount", "-nobrowse", "-plist", str(raw),
+        ]))
+        disks = [e["dev-entry"] for e in attached["system-entities"]]
+        whole = min(disks, key=len).removeprefix("/dev/")
+        mnt = tmp / "mnt"
+        mnt.mkdir()
+        try:
+            vol = find_data_volume_dev(whole)
+            run(["sudo", "-n", "diskutil", "mount", "-mountPoint", str(mnt), vol])
+            run(["sudo", "-n", "diskutil", "enableOwnership", vol])
+            try:
+                libexec = mnt / "usr/local/libexec"
+                daemons = mnt / "Library/LaunchDaemons"
+                run(["sudo", "-n", "mkdir", "-p", str(libexec), str(daemons)])
+                dst_bin = libexec / "piano-wifi-supplicant"
+                dst_plist = daemons / "com.unixnu.piano-wifi-supplicant.plist"
+                run(["sudo", "-n", "cp", str(supplicant_bin), str(dst_bin)])
+                run(["sudo", "-n", "cp", str(supplicant_plist), str(dst_plist)])
+                run(["sudo", "-n", "xattr", "-c", str(dst_bin)])
+                run(["sudo", "-n", "xattr", "-c", str(dst_plist)])
+                run(["sudo", "-n", "chown", "0:0", str(dst_bin), str(dst_plist)])
+                run(["sudo", "-n", "chmod", "755", str(dst_bin)])
+                run(["sudo", "-n", "chmod", "644", str(dst_plist)])
+            finally:
+                run(["sudo", "-n", "diskutil", "unmount", str(mnt)])
+        finally:
+            run(["hdiutil", "detach", "/dev/" + whole])
+
+        if seed_out.exists():
+            seed_out.unlink()
+        meta = packed_ramdisk.pack(raw, seed_out)
+        print(f"Staged piano-wifi-supplicant into data.dbr OK ({meta['encoded_bytes']} B packed)")
+
+
 def stage_softmetal_into_seed(
     seed_in: Path,
     seed_out: Path,
@@ -380,10 +460,18 @@ def main() -> None:
     if not vroot_bundle.is_file():
         raise SystemExit(f"VROOTB01 root-policies.bin missing at {vroot_bundle}")
 
-    # 5. Build real NativeAdrenoMetal.bundle (Metal -> metal2vulkan -> Mesa Turnip A830) + apfs_boot_util -> NGPUADD2
+    # 5. Build real NativeAdrenoMetal.bundle (Metal -> metal2vulkan -> Mesa Turnip A830) + apfs_boot_util + wifi supplicant
     run([sys.executable, str(ROOT / "scripts/build-tb322fc-adreno-metal.py"), "--out", str(adreno_metal_dir)], cwd=ROOT)
     metal_bundle = adreno_metal_dir / "NativeAdrenoMetal.bundle"
     apfs_shim = build_apfs_boot_shim(out_dir / "work")
+    cache_dbr = args.data_dbr_cache.resolve() if args.data_dbr_cache else None
+    cached_supplicant = (cache_dbr.parent / "piano-wifi-supplicant") if cache_dbr else None
+    if cache_dbr and cache_dbr.is_file() and cached_supplicant and cached_supplicant.is_file():
+        wifi_supplicant_bin = cached_supplicant
+        wifi_supplicant_plist = ROOT / ".work/UniXNU-xiaomipad8pro/tooling/native/piano-wifi-supplicant/com.unixnu.piano-wifi-supplicant.plist"
+        print(f"Reused cached piano-wifi-supplicant: {wifi_supplicant_bin}")
+    else:
+        wifi_supplicant_bin, wifi_supplicant_plist = build_wifi_supplicant(out_dir / "work")
     gpu_addon = out_dir / "kernel.macho.gpuaddon"
     build_gpu_addon(metal_bundle, apfs_shim, gpu_addon)
 
@@ -398,6 +486,7 @@ def main() -> None:
         metal_bundle / "Contents/MacOS/NativeAdrenoMetal",
         metal_bundle / "Contents/MacOS/libvulkan_freedreno.dylib",
         apfs_shim,
+        wifi_supplicant_bin,
     ):
         h = macho_cdhash(exe)
         if h is None:
@@ -410,24 +499,28 @@ def main() -> None:
     data_dbr = out_dir / "data.dbr"
     if data_dbr.exists():
         data_dbr.unlink()
-    cache_dbr = args.data_dbr_cache.resolve() if args.data_dbr_cache else None
     if cache_dbr and cache_dbr.is_file() and cache_dbr.stat().st_size > 0:
         shutil.copy2(cache_dbr, data_dbr)
         print(f"Reused cached data.dbr seed: {cache_dbr} ({data_dbr.stat().st_size} B, sha256={sha256_file(data_dbr)[:16]}...)")
     else:
+        raw_seed_dbr = out_dir / "work/data-raw.dbr"
+        raw_seed_dbr.parent.mkdir(parents=True, exist_ok=True)
         account_json = json.dumps({"name": "admin", "real_name": "Admin", "password": lab_pw}).encode("utf-8")
         run([
             "sudo", "-n", sys.executable, str(WORK_UX / "scripts/make-macos-data-seed.py"),
-            str(raw_images["OS"]), str(data_dbr),
+            str(raw_images["OS"]), str(raw_seed_dbr),
             "--gib", str(args.data_gib),
             "--skip-setup",
             "--user-stdin",
             "--auto-login",
             "--volume-uuid", DATA_VOLUME_UUID,
         ], cwd=WORK_UX, input_bytes=account_json)
+        stage_wifi_supplicant_into_seed(raw_seed_dbr, data_dbr, wifi_supplicant_bin, wifi_supplicant_plist)
         if cache_dbr:
             cache_dbr.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(data_dbr, cache_dbr)
+            if cached_supplicant:
+                shutil.copy2(wifi_supplicant_bin, cached_supplicant)
             print(f"Cached data.dbr seed to {cache_dbr} (sha256={sha256_file(data_dbr)[:16]}...)")
 
     # 8. Build Mac17,11 Stage 2 ADT (PackedRAMDisk + TrustCache + GpuAddon + RootPolicies)

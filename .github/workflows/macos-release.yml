@@ -73,7 +73,11 @@ jobs:
           git -C .work/mu_wide_platforms submodule update --init --recursive --depth 1
           git clone --filter=blob:none --no-checkout https://github.com/lenzhang/UniXNU-xiaomipad8pro.git .work/UniXNU-xiaomipad8pro
           git -C .work/UniXNU-xiaomipad8pro fetch --depth 1 origin 5ba8df86d8957842d5f6e7a26b22b492b1e2746e
-          git -C .work/UniXNU-xiaomipad8pro sparse-checkout set --cone package/PianoA830 package/include
+          git -C .work/UniXNU-xiaomipad8pro sparse-checkout set --cone \
+            package/PianoA830 package/PianoPower package/PianoWifi \
+            package/PianoUsbHost package/PianoXhciHost package/PianoDwc3 \
+            package/common package/include data/usb-xhci \
+            tooling/native/piano-wifi-supplicant
           git -C .work/UniXNU-xiaomipad8pro checkout --detach FETCH_HEAD
       - name: Install host toolchain and Rust 1.98.0 (arm64e std)
         run: |
@@ -146,13 +150,13 @@ jobs:
           h.update(lock["unixnu"]["commit"].encode())
           h.update(b":${{ inputs.data_gib }}:")
           h.update(os.environ["UNIXNU_LAB_PASSWORD"].encode())
-          print("data-seed-key=tb322fc-data-seed-v1-" + h.hexdigest()[:16])
+          print("data-seed-key=tb322fc-data-seed-v2-" + h.hexdigest()[:16])
           ' >> "$GITHUB_OUTPUT"
       - name: Restore stable data.dbr seed cache
         id: restore-data-seed
         uses: actions/cache/restore@v4
         with:
-          path: out/data-seed-cache/data.dbr
+          path: out/data-seed-cache
           key: ${{ steps.cache-key.outputs.data-seed-key }}
       - name: Restore pinned feeds cache
         id: restore-feeds
@@ -243,7 +247,7 @@ jobs:
         if: always() && !cancelled() && steps.restore-data-seed.outputs.cache-hit != 'true' && hashFiles('out/data-seed-cache/data.dbr') != ''
         uses: actions/cache/save@v4
         with:
-          path: out/data-seed-cache/data.dbr
+          path: out/data-seed-cache
           key: ${{ steps.cache-key.outputs.data-seed-key }}
       - name: Encrypt device-specific artifacts with age
         id: package

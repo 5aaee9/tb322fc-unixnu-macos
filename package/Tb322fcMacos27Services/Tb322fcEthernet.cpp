@@ -401,6 +401,11 @@ extern "C" void tb322fc_ethernet_probe(void)
         printf("TB322FC Ethernet: disabled by en0=0\n");
         return;
     }
+    uint32_t wifiLevel = 0;
+    if (PE_parse_boot_argn("piano-wifi", &wifiLevel, sizeof(wifiLevel)) && wifiLevel != 0) {
+        printf("TB322FC Ethernet: yielding en0 to Tb322fcWifi (piano-wifi=%u)\n", wifiLevel);
+        return;
+    }
     thread_t thread = nullptr;
     if (kernel_thread_start(ethernetWorker, nullptr, &thread) == KERN_SUCCESS) {
         thread_deallocate(thread);

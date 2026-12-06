@@ -24,6 +24,9 @@ extern "C" IOService *native_soft_gpu_allocate(void) __attribute__((weak_import)
 extern "C" void tb322fc_ethernet_probe(void) __attribute__((weak_import));
 extern "C" void native_tb322fc_gop_display_start(void) __attribute__((weak_import));
 extern "C" void native_tb322fc_a830_start(void) __attribute__((weak_import));
+extern "C" void tb322fc_power_start(void) __attribute__((weak_import));
+extern "C" void tb322fc_wifi_start(void) __attribute__((weak_import));
+extern "C" void tb322fc_usbhost_start(void) __attribute__((weak_import));
 extern "C" volatile uint32_t native_aes_kat_status;
 extern "C" volatile uint32_t native_aes_registered;
 extern "C" volatile uint32_t native_aes_interface_status;
@@ -205,6 +208,16 @@ extern "C" void native_tb322fc_services_start(void)
 
     if (tb322fc_ethernet_probe) {
         tb322fc_ethernet_probe();
+    }
+
+    if (tb322fc_power_start) {
+        tb322fc_power_start();
+    }
+    if (tb322fc_wifi_start) {
+        tb322fc_wifi_start();
+    }
+    if (tb322fc_usbhost_start) {
+        tb322fc_usbhost_start();
     }
 
     if (native_tb322fc_gop_display_start) {
