@@ -357,8 +357,6 @@ def main() -> None:
     gen_dir = output / "gen"
     gen_dir.mkdir(parents=True, exist_ok=True)
 
-    fw_c = gen_dir / "Tb322fcBtFw.c"
-    emit_bt_fw_c(fw_dir, fw_c)
     patch_qca_codec(piano_bt / "QcaCodec.h", gen_dir / "QcaCodec.h")
     patch_bt_bringup(piano_bt / "BtBringup.h", gen_dir / "BtBringup.h")
     patched_bt_cpp = gen_dir / "PianoBluetooth.cpp"
@@ -368,6 +366,7 @@ def main() -> None:
     includes = [
         gen_dir,
         board_dir,
+        device / "package/Tb322fcMacos27Services",
         piano_bt,
         piano_repo / "package/PianoPower",
         piano_repo / "package/PianoKeyboard",
@@ -394,7 +393,6 @@ def main() -> None:
     jobs = [
         (c_record, piano_bt / "QbtTty.c", output / "QbtTty.o", c_flags, True),
         (c_record, piano_bt / "BtFirmware.c", output / "BtFirmware.o", c_flags, True),
-        (c_record, fw_c, output / "Tb322fcBtFw.o", c_flags, True),
         (cxx_record, patched_bt_cpp, output / "PianoBluetooth.o", cxx_flags, False),
         (cxx_record, board_dir / "Tb322fcBtBoard.cpp", output / "Tb322fcBtBoard.o", cxx_flags, False),
     ]

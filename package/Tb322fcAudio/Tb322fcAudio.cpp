@@ -70,7 +70,7 @@ struct Mi2sPin {
 
 uint32_t gAudioStarted = 0;
 IOLock *gFifoLock = nullptr;
-int16_t gFifo[kFifoFrames * 2u];
+int16_t *gFifo = nullptr;
 uint32_t gFifoHead = 0;
 uint32_t gFifoCount = 0;
 volatile uint32_t gOutWanted = 0;
@@ -157,7 +157,7 @@ void pcmRunning(void *, int output, int)
 
 uint32_t pcmPlay(void *, const int16_t *stereo, uint32_t frames)
 {
-    if (!gFifoLock || !stereo || !frames) {
+    if (!gFifoLock || !gFifo || !stereo || !frames) {
         return frames;
     }
     IOLockLock(gFifoLock);
@@ -209,7 +209,7 @@ void applyPendingControls()
 
 uint32_t fifoPop(int16_t *dst, uint32_t frames)
 {
-    if (!gFifoLock) {
+    if (!gFifoLock || !gFifo) {
         return 0;
     }
     IOLockLock(gFifoLock);
@@ -624,7 +624,8 @@ teardown:
 void audioWorker(void *, wait_result_t)
 {
     gFifoLock = IOLockAlloc();
-    if (!gFifoLock) {
+    gFifo = static_cast<int16_t *>(IOMallocData(kFifoFrames * 2u * sizeof(int16_t)));
+    if (!gFifoLock || !gFifo) {
         thread_terminate(current_thread());
         return;
     }

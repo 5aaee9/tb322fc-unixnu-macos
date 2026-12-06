@@ -72,19 +72,16 @@ def main() -> None:
     gen_dir = output / "gen"
     gen_dir.mkdir(parents=True, exist_ok=True)
 
-    # Provide ../PianoAuto/TouchRotation.h relative to gen/PianoTouch? Easier: copy TouchHid.h
-    # with local TouchRotation.h include in gen_dir so TouchHid.h resolves cleanly without PianoAuto.
+    # Provide local TouchHid.h using local TouchRotation.h without requiring PianoAuto.
     touch_hid_src = (piano_touch / "TouchHid.h").read_text()
     touch_hid_patched = touch_hid_src.replace('#include "../PianoAuto/TouchRotation.h"', '#include "TouchRotation.h"')
     (gen_dir / "TouchHid.h").write_text(touch_hid_patched)
-
-    fw_c = gen_dir / "Tb322fcTouchFw.c"
-    emit_fw_c(fw_dir, fw_c)
 
     board_dir = device / "package/Tb322fcTouch"
     includes = [
         gen_dir,
         board_dir,
+        device / "package/Tb322fcMacos27Services",
         device / "package/Tb322fcInput",
         piano_touch,
         tree / ".cache/xnu-work/osfmk",
@@ -106,7 +103,6 @@ def main() -> None:
 
     jobs = [
         (c_record, piano_touch / "GeniSpi.c", output / "GeniSpi.o", c_flags, True),
-        (c_record, fw_c, output / "Tb322fcTouchFw.o", c_flags, True),
         (cxx_record, board_dir / "Tb322fcTouch.cpp", output / "Tb322fcTouch.o", cxx_flags, False),
     ]
 

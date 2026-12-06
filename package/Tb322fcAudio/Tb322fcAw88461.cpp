@@ -17,12 +17,8 @@
 #include <string.h>
 
 #include "BitI2c.h"
+#include "Tb322fcAddonFw.h"
 #include "Tb322fcAw88461.h"
-
-extern "C" {
-extern const uint8_t tb322fc_aw88461_acf[];
-extern const uint32_t tb322fc_aw88461_acf_len;
-}
 
 namespace {
 
@@ -272,11 +268,9 @@ bool fadeVolume(AmpDev &amp, int from, int to, unsigned delayPerStepUs)
     return regUpdate(amp.addr, kRegSysCtrl2, kMaskVol, uint16_t(to > 1023 ? 1023 : (to < 0 ? 0 : to)));
 }
 
-bool loadProfileFromAcf(AmpDev &amp)
+bool loadProfileFromAcf(AmpDev &amp, const uint8_t *acf, uint32_t acfLen)
 {
-    const uint8_t *acf = tb322fc_aw88461_acf;
-    const uint32_t acfLen = tb322fc_aw88461_acf_len;
-    if (acfLen < 80u || le32(acf) != kAcfMagic) {
+    if (!acf || acfLen < 80u || le32(acf) != kAcfMagic) {
         IOLog("TB322FC Audio: AW88461 %s bad ACF header\n", amp.name);
         return false;
     }
@@ -494,6 +488,19 @@ extern "C" int tb322fc_aw88461_init(void)
     gI2c.configure({nullptr, sdaSet, sclSet, sdaGet, sclGet, delayUs}, 5u, 2000u);
     gBusReady = true;
 
+    static const uint8_t kAcfSha[32] = {
+        0x9f,0x2a,0x14,0xb4,0x14,0x8c,0x7d,0xc4,0xbc,0x54,0xf3,0xa3,0x8d,0x85,0x9a,0x49,
+        0x39,0x10,0x1e,0x0e,0x32,0x38,0x7a,0x62,0x6d,0x62,0x23,0x7b,0x88,0x07,0x4b,0xb4,
+    };
+    uint8_t *acfData = nullptr;
+    uint32_t acfLen = 0;
+    if (tb322fc_addon_fw_load("firmware/awinic/y700-gen4-speakers.bin", 1792u, kAcfSha,
+                              &acfData, &acfLen) != 0 || !acfData) {
+        IOLockUnlock(gLock);
+        IOLog("TB322FC Audio: failed to load AW88461 ACF from GpuAddon\n");
+        return -1;
+    }
+
     int found = 0;
     for (AmpDev &amp : gAmps) {
         if (!mapPin(amp.resetPin, amp.resetGpio)) {
@@ -515,11 +522,12 @@ extern "C" int tb322fc_aw88461_init(void)
             continue;
         }
         IOLog("TB322FC Audio: AW88461 %s detected at 0x%02x (ID=%#x)\n", amp.name, amp.addr, id);
-        if (loadProfileFromAcf(amp)) {
+        if (loadProfileFromAcf(amp, acfData, acfLen)) {
             amp.present = true;
             ++found;
         }
     }
+    IOFreeData(acfData, acfLen);
     IOLockUnlock(gLock);
     return found > 0 ? 0 : -1;
 }

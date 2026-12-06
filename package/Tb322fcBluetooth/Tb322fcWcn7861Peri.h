@@ -206,36 +206,44 @@ inline int wcn7861PeriDownload(Port &p, Wcn7861PeriState &st, const FwIo &fw,
         return -2;
     }
     uint8_t cmd[243u + 8u] = {0x31u, 0x00u, 0xf0u, 0xffu, 0x00u, 0x06u, ssid, 0x00u};
-    // Read whole file in chunks (or patch NVM tags if nvm).
-    static uint8_t sPeriBuf[65536];
-    if (fw.read(fw.ctx, name, 0u, sPeriBuf, bytes)) {
+    uint8_t *periBuf = static_cast<uint8_t *>(IOMallocData(bytes));
+    if (!periBuf) {
+        return -12;
+    }
+    if (fw.read(fw.ctx, name, 0u, periBuf, bytes)) {
+        IOFreeData(periBuf, bytes);
         return -5;
     }
     if (nvm) {
         for (size_t off = 4u; off + 12u <= bytes;) {
-            const uint16_t tag = le16(sPeriBuf + off);
-            const uint16_t tlen = le16(sPeriBuf + off + 2u);
+            const uint16_t tag = le16(periBuf + off);
+            const uint16_t tlen = le16(periBuf + off + 2u);
             if (tlen > bytes - off - 12u) break;
             if (tag == 17u && tlen >= 2u) {
-                sPeriBuf[off + 13u] = baudCodeVal;
+                periBuf[off + 13u] = baudCodeVal;
             }
             if (tag == 27u && tlen >= 2u) {
-                sPeriBuf[off + 13u] |= 1u;
+                periBuf[off + 13u] |= 1u;
             }
             off += 12u + tlen;
         }
     }
+    int dlRc = 0;
     for (size_t off = 0u; off < bytes;) {
         const size_t chunk = (bytes - off > 243u) ? 243u : (bytes - off);
         cmd[4] = uint8_t(chunk + 3u);
         cmd[7] = uint8_t(chunk);
-        memcpy(cmd + 8u, sPeriBuf + off, chunk);
+        memcpy(cmd + 8u, periBuf + off, chunk);
         const bool wait = nvm || (off + chunk == bytes);
         const int rc = wcn7861PeriRequest(p, st, cmd, chunk + 8u, 0u, wait);
-        if (rc) return rc < 0 ? rc : -5;
+        if (rc) {
+            dlRc = rc < 0 ? rc : -5;
+            break;
+        }
         off += chunk;
     }
-    return 0;
+    IOFreeData(periBuf, bytes);
+    return dlRc;
 }
 
 // Runs the WCN7861 peripheral handshake before standard QCA HCI setup.

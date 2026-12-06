@@ -141,6 +141,7 @@ extern "C" IOService *native_aes_allocate(void) { return OSTypeAlloc(NativeAES);
         (gen_aes, ["-DNATIVE_AES_DARWIN26=1"]),
         (svc_dir / "AppleKeyStoreHooks.cpp", []),
         (svc_dir / "Tb322fcEthernet.cpp", []),
+        (svc_dir / "Tb322fcAddonFw.cpp", []),
         (svc_dir / "NativeSoftGpu.cpp", []),
         (svc_dir / "Macos27Services.cpp", []),
     ]

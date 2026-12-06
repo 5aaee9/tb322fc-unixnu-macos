@@ -130,7 +130,7 @@ def pad8(data: bytes) -> bytes:
 
 
 def build_gpu_addon(metal_bundle: Path, apfs_shim: Path, out_path: Path) -> None:
-    """Pack bootshim/apfs_boot_util + GPUBundles/NativeAdrenoMetal.bundle + .publish into NGPUADD2."""
+    """Pack bootshim/apfs_boot_util + GPUBundles/NativeAdrenoMetal.bundle + private firmware into NGPUADD2."""
     entries: list[tuple[str, int, bytes]] = [
         ("bootshim/apfs_boot_util", 0o755, apfs_shim.read_bytes()),
     ]
@@ -141,6 +141,26 @@ def build_gpu_addon(metal_bundle: Path, apfs_shim: Path, out_path: Path) -> None
         mode = 0o755 if is_exec else 0o644
         entries.append((f"GPUBundles/{bundle_name}/{rel}", mode, path.read_bytes()))
     entries.append(("GPUBundles/NativeAdrenoMetal.publish", 0o644, b"1\n"))
+
+    # Stage private Touch / Audio / Bluetooth firmware into NGPUADD2 (0 bytes in XNU kernelcache).
+    fw_env = os.environ.get("TB322FC_GPU_FW_DIR", "").strip()
+    if fw_env:
+        fw_root = Path(fw_env)
+        fw_pins = [
+            ("novatek_ts_csot_3k_fw.bin", 253952, "413216d0e8738078414fa681262439ab6d1c181f02974215e0394f102fcc08dc"),
+            ("awinic/y700-gen4-speakers.bin", 1792, "9f2a14b4148c7dc4bc54f3a38d859a4939101e0e32387a626d62237b88074bb4"),
+            ("qca/brhbtfw20.tlv", 219296, "837aea39d33e95a4ba272ef2a2306e5ecf9848853332d2f7b8002901d6af771d"),
+            ("qca/brhbtnv20.bin", 13319, "f91354b0872f1f7680142df6852b2c8e67e3151ee2ad406b3d183a2fb539702e"),
+        ]
+        for rel, exp_len, exp_sha in fw_pins:
+            p = fw_root / rel
+            if not p.is_file():
+                raise SystemExit(f"Missing private TB322FC firmware for NGPUADD2: {p}")
+            data = p.read_bytes()
+            got_sha = hashlib.sha256(data).hexdigest()
+            if len(data) != exp_len or got_sha != exp_sha:
+                raise SystemExit(f"Firmware mismatch for {p}: len={len(data)} sha256={got_sha}")
+            entries.append((f"firmware/{rel}", 0o644, data))
 
     body = bytearray()
     for name, mode, data in entries:

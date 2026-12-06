@@ -25,10 +25,9 @@
 extern "C" {
 #include "GeniSpi.h"
 extern volatile uint32_t sm8750_gcc_vote_owner;
-extern const uint8_t tb322fc_nt36536_fw[];
-extern const uint32_t tb322fc_nt36536_fw_len;
 }
 
+#include "Tb322fcAddonFw.h"
 #include "Tb322fcHidDevice.h"
 #include "TouchHid.h"
 #include "TouchGesture.h"
@@ -570,13 +569,13 @@ bool nvtParseFirmware(const uint8_t *data, uint32_t fwSize,
     return *numParts >= 2u;
 }
 
-bool nvtUploadFirmware()
+bool nvtUploadFirmware(const uint8_t *fwData, uint32_t fwLen)
 {
     NvtPartition parts[kNvtMaxPartitions];
     unsigned numParts = 0;
     bool cascade = false;
-    if (!nvtParseFirmware(tb322fc_nt36536_fw, tb322fc_nt36536_fw_len, parts, &numParts, &cascade)) {
-        IOLog("TB322FC Touch: firmware header parse failed (len=%u)\n", tb322fc_nt36536_fw_len);
+    if (!nvtParseFirmware(fwData, fwLen, parts, &numParts, &cascade)) {
+        IOLog("TB322FC Touch: firmware header parse failed (len=%u)\n", fwLen);
         return false;
     }
 
@@ -641,7 +640,7 @@ bool nvtUploadFirmware()
         while (rem) {
             const size_t chunk = rem > kNvtFwChunkLen ? kNvtFwChunkLen : rem;
             if (nvtSetPage(sramAddr) ||
-                nvtSpiWriteChunk(uint8_t(sramAddr & 0x7fu), tb322fc_nt36536_fw + binAddr, chunk)) {
+                nvtSpiWriteChunk(uint8_t(sramAddr & 0x7fu), fwData + binAddr, chunk)) {
                 IOLog("TB322FC Touch: partition %u write failed at sram=%#x\n", i, sramAddr);
                 return false;
             }
@@ -747,12 +746,24 @@ void touchWorker(void *, wait_result_t)
     if (fwReady) {
         IOLog("TB322FC Touch: NT36536 firmware already running\n");
     } else {
-        for (unsigned attempt = 1; attempt <= 3u && !fwReady; ++attempt) {
-            IOLog("TB322FC Touch: firmware upload attempt %u/3\n", attempt);
-            fwReady = nvtUploadFirmware();
-            if (!fwReady) {
-                IOSleep(250);
+        static const uint8_t kTouchFwSha[32] = {
+            0x41,0x32,0x16,0xd0,0xe8,0x73,0x80,0x78,0x41,0x4f,0xa6,0x81,0x26,0x24,0x39,0xab,
+            0x6d,0x1c,0x18,0x1f,0x02,0x97,0x42,0x15,0xe0,0x39,0x4f,0x10,0x2f,0xcc,0x08,0xdc,
+        };
+        uint8_t *fwData = nullptr;
+        uint32_t fwLen = 0;
+        if (tb322fc_addon_fw_load("firmware/novatek_ts_csot_3k_fw.bin", 253952u, kTouchFwSha,
+                                  &fwData, &fwLen) == 0 && fwData) {
+            for (unsigned attempt = 1; attempt <= 3u && !fwReady; ++attempt) {
+                IOLog("TB322FC Touch: firmware upload attempt %u/3\n", attempt);
+                fwReady = nvtUploadFirmware(fwData, fwLen);
+                if (!fwReady) {
+                    IOSleep(250);
+                }
             }
+            IOFreeData(fwData, fwLen);
+        } else {
+            IOLog("TB322FC Touch: failed to load firmware from GpuAddon\n");
         }
     }
     if (!fwReady) {

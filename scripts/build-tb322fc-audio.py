@@ -73,9 +73,6 @@ def main() -> None:
     gen_dir = output / "gen"
     gen_dir.mkdir(parents=True, exist_ok=True)
 
-    acf_c = gen_dir / "Tb322fcAudioFw.c"
-    emit_acf_c(fw_dir, acf_c)
-
     # Replace float/double math in AudioControl.h::piano_audio_input_percent with pure integer
     # IEEE-754 decoding so arm64e kernel builds emit zero _fma/_fmaf/soft-fp imports.
     audio_ctrl = (piano_audio / "AudioControl.h").read_text()
@@ -131,6 +128,7 @@ def main() -> None:
     includes = [
         gen_dir,
         board_dir,
+        device / "package/Tb322fcMacos27Services",
         piano_audio,
         piano_repo / "package/include",
         tree / ".cache/xnu-work/osfmk",
@@ -156,7 +154,6 @@ def main() -> None:
         (c_record, piano_audio / "PianoAudioReach.c", output / "PianoAudioReach.o", c_flags, True),
         (c_record, piano_audio / "AudioDspLink.c", output / "AudioDspLink.o", c_flags, True),
         (c_record, board_dir / "Tb322fcAudioReach.c", output / "Tb322fcAudioReach.o", c_flags, True),
-        (c_record, acf_c, output / "Tb322fcAudioFw.o", c_flags, True),
         (cxx_record, dev_cpp, output / "PianoAudioDevice.o", cxx_flags, False),
         (cxx_record, board_dir / "Tb322fcAw88461.cpp", output / "Tb322fcAw88461.o", cxx_flags, False),
         (cxx_record, board_dir / "Tb322fcAudio.cpp", output / "Tb322fcAudio.o", cxx_flags, False),
