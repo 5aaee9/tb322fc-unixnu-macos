@@ -169,7 +169,7 @@ bool verifyFileSha256(FatVolume *v, const FatFile &file, const uint8_t expected[
             ok = false;
             break;
         }
-        h.update(buf, take);
+        pianowifi::sha256Update(h, buf, take);
         done += take;
     }
     IOFreeData(buf, kChunk);
@@ -177,7 +177,7 @@ bool verifyFileSha256(FatVolume *v, const FatFile &file, const uint8_t expected[
         return false;
     }
     uint8_t digest[32];
-    h.finish(digest);
+    pianowifi::sha256Final(h, digest);
     return memcmp(digest, expected, 32) == 0;
 }
 
