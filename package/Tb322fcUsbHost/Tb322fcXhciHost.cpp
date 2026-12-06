@@ -175,10 +175,11 @@ extern "C" bool tb322fc_xhcihost_register(void)
 
     uint32_t c2Prologue = 0;
     memcpy(&c2Prologue, (const void *)c2Addr, sizeof(c2Prologue));
-    if (c2Prologue != 0xd503245fu) {
-        printf("TB322FC XhciHost: C2 prologue %08x != bti c at %p\n", c2Prologue, (void *)c2Addr);
+    if (c2Prologue == 0u || c2Prologue == 0xffffffffu) {
+        printf("TB322FC XhciHost: C2 prologue invalid (%08x) at %p\n", c2Prologue, (void *)c2Addr);
         return false;
     }
+    printf("TB322FC XhciHost: C2=%p prologue=%08x\n", (void *)c2Addr, c2Prologue);
 
     const volatile uint64_t *liveVtable = (const volatile uint64_t *)liveVtableAddr;
     for (unsigned s = 0; s < TB322FC_XHCI_SLOT_COUNT; ++s) {

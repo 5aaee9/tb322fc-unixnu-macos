@@ -76,6 +76,8 @@ jobs:
           git -C .work/UniXNU-xiaomipad8pro sparse-checkout set --cone \
             package/PianoA830 package/PianoPower package/PianoWifi \
             package/PianoUsbHost package/PianoXhciHost package/PianoDwc3 \
+            package/PianoBacklight package/PianoInput package/PianoBluetooth \
+            package/PianoTouch package/PianoAudio \
             package/common package/include data/usb-xhci \
             tooling/native/piano-wifi-supplicant
           git -C .work/UniXNU-xiaomipad8pro checkout --detach FETCH_HEAD

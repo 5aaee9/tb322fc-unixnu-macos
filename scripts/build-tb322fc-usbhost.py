@@ -61,6 +61,8 @@ def patch_piano_usbhost(src: Path, dst: Path) -> None:
     #   attach=2 (direct allocation of runtime-adopted PianoXhciHost), a2=1 (our DWC3 hi-lo quirk subclass).
     for old_line, new_line in (
         ('  gArgs.delay = bootArg("piano-usbhost-delay", 0);', '  gArgs.delay = bootArg("piano-usbhost-delay", 8);'),
+        ('  gArgs.spmi = bootArg("piano-usbhost-spmi", bootArg("piano-power", 0) ? 0 : 1);',
+         '  gArgs.spmi = bootArg("piano-usbhost-spmi", bootArg("tb322fc-power", 0) ? 0 : 1);'),
         ('  gArgs.watch = bootArg("piano-usbhost-watch", 300);', '  gArgs.watch = bootArg("piano-usbhost-watch", 30);'),
         ('  gArgs.attach = bootArg("piano-usbhost-attach", 1);', '  gArgs.attach = bootArg("piano-usbhost-attach", 2);'),
         ('  gArgs.a2 = bootArg("piano-usbhost-a2", 0) != 0;', '  gArgs.a2 = bootArg("piano-usbhost-a2", 1) != 0;'),
