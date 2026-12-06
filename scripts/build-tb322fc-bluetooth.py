@@ -55,7 +55,7 @@ def emit_bt_fw_c(fw_dir: Path, out_c: Path) -> None:
                 f"sha256={digest} (want {exp_sha})"
             )
         lines.append(f"const uint32_t {sym}_len = {len(data)}u;")
-        lines.append(f"const uint8_t {sym}[] = {{")
+        lines.append(f'__attribute__((section("__DATA,__const"))) const uint8_t {sym}[] = {{')
         for off in range(0, len(data), 16):
             chunk = data[off : off + 16]
             lines.append("  " + ",".join(f"0x{b:02x}" for b in chunk) + ",")
@@ -376,12 +376,14 @@ def main() -> None:
         tree / ".cache/xnu-work/libkern",
     ]
     c_flags = [
+        "-Os",
         "-Wno-sign-conversion",
         "-Wno-shorten-64-to-32",
         "-Wno-unused-function",
         "-Wno-missing-field-initializers",
     ]
     cxx_flags = [
+        "-Os",
         '-DPIANO_KEXT_NAME="BTH1"',
         "-Dconstinit=",
         "-Wno-sign-conversion",

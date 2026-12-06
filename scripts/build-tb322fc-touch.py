@@ -43,7 +43,7 @@ def emit_fw_c(fw_dir: Path, out_c: Path) -> None:
         "/* Generated at build time from private TB322FC firmware; never commit. */",
         "#include <stdint.h>",
         f"const uint32_t tb322fc_nt36536_fw_len = {len(data)}u;",
-        "const uint8_t tb322fc_nt36536_fw[] = {",
+        '__attribute__((section("__DATA,__const"))) const uint8_t tb322fc_nt36536_fw[] = {',
     ]
     for off in range(0, len(data), 16):
         chunk = data[off : off + 16]
@@ -91,11 +91,13 @@ def main() -> None:
         tree / ".cache/xnu-work/libkern",
     ]
     c_flags = [
+        "-Os",
         "-Wno-sign-conversion",
         "-Wno-shorten-64-to-32",
         "-Wno-unused-function",
     ]
     cxx_flags = [
+        "-Os",
         "-Dconstinit=",
         "-Wno-sign-conversion",
         "-Wno-shorten-64-to-32",
