@@ -55,7 +55,7 @@ def emit_bt_fw_c(fw_dir: Path, out_c: Path) -> None:
                 f"sha256={digest} (want {exp_sha})"
             )
         lines.append(f"const uint32_t {sym}_len = {len(data)}u;")
-        lines.append(f'__attribute__((section("__DATA,__const"))) const uint8_t {sym}[] = {{')
+        lines.append(f'__attribute__((section("__DATA,__data"))) uint8_t {sym}[] = {{')
         for off in range(0, len(data), 16):
             chunk = data[off : off + 16]
             lines.append("  " + ",".join(f"0x{b:02x}" for b in chunk) + ",")

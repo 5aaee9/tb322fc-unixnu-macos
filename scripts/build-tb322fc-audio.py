@@ -44,7 +44,7 @@ def emit_acf_c(fw_dir: Path, out_c: Path) -> None:
         "/* Generated at build time from private TB322FC speaker ACF; never commit. */",
         "#include <stdint.h>",
         f"const uint32_t tb322fc_aw88461_acf_len = {len(data)}u;",
-        '__attribute__((section("__DATA,__const"))) const uint8_t tb322fc_aw88461_acf[] = {',
+        '__attribute__((section("__DATA,__data"))) uint8_t tb322fc_aw88461_acf[] = {',
     ]
     for off in range(0, len(data), 16):
         chunk = data[off : off + 16]

@@ -43,7 +43,7 @@ def emit_fw_c(fw_dir: Path, out_c: Path) -> None:
         "/* Generated at build time from private TB322FC firmware; never commit. */",
         "#include <stdint.h>",
         f"const uint32_t tb322fc_nt36536_fw_len = {len(data)}u;",
-        '__attribute__((section("__DATA,__const"))) const uint8_t tb322fc_nt36536_fw[] = {',
+        '__attribute__((section("__DATA,__data"))) uint8_t tb322fc_nt36536_fw[] = {',
     ]
     for off in range(0, len(data), 16):
         chunk = data[off : off + 16]
